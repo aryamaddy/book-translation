@@ -47,7 +47,7 @@ def run_tests():
     print("\n=== 3. Testing PDF Upload ===")
     pdf_data = make_test_pdf()
     pdf_file = SimpleUploadedFile("art_of_war.pdf", pdf_data, content_type="application/pdf")
-    res_upload = client.post('/dashboard/', {'title': 'The Art of War', 'pdf_file': pdf_file}, follow=True)
+    res_upload = client.post('/dashboard/', {'title': 'The Art of War', 'pdf_file': pdf_file, 'privacy_ack': 'on'}, follow=True)
     print("Upload status:", res_upload.status_code)
     
     book = Book.objects.filter(title='The Art of War', user=user).first()

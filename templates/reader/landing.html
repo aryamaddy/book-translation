@@ -821,7 +821,7 @@
                 <li><a href="#features">Features</a></li>
                 <li><a href="#how-it-works">How it Works</a></li>
                 {% if request.user.is_authenticated %}
-                <li><a href="{% url 'logout_user' %}" style="color: var(--fg); font-weight: 700;">Logout</a></li>
+                <li><form method="post" action="{% url 'logout_user' %}">{% csrf_token %}<button type="submit" style="color: var(--fg); font-weight: 700;">Logout</button></form></li>
                 {% else %}
                 <li><a href="#" onclick="openAuthPanel('LOG IN'); return false;">Login</a></li>
                 <li><a href="#" onclick="openAuthPanel('CREATE ACCOUNT'); return false;">Register</a></li>
@@ -843,7 +843,7 @@
                 <li><a href="#features">Features</a></li>
                 <li><a href="#how-it-works">How it Works</a></li>
                 {% if request.user.is_authenticated %}
-                <li><a href="{% url 'logout_user' %}">Logout</a></li>
+                <li><form method="post" action="{% url 'logout_user' %}">{% csrf_token %}<button type="submit">Logout</button></form></li>
                 {% else %}
                 <li><a href="#" onclick="openAuthPanel('LOG IN'); return false;">Login</a></li>
                 <li><a href="#" onclick="openAuthPanel('CREATE ACCOUNT'); return false;">Register</a></li>

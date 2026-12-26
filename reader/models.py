@@ -35,6 +35,23 @@ class TranslationCache(models.Model):
         return f"{self.book.title} - Page {self.page_number} ({self.language})"
 
 
+class TranslationFeedback(models.Model):
+    RATING_CHOICES = [(1, 'Needs improvement'), (5, 'Helpful')]
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='translation_feedback')
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='translation_feedback')
+    page_number = models.PositiveIntegerField()
+    language = models.CharField(max_length=10, choices=TranslationCache.LANGUAGE_CHOICES)
+    rating = models.PositiveSmallIntegerField(choices=RATING_CHOICES)
+    comment = models.CharField(max_length=500, blank=True, default='')
+    created_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'book', 'page_number', 'language'], name='unique_translation_feedback_per_user_page')]
+
+    def __str__(self):
+        return f"{self.user.username}: {self.book.title} p.{self.page_number} ({self.rating})"
+
+
 class Vocabulary(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='vocabulary')
     english_word = models.CharField(max_length=255)

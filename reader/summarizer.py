@@ -1,14 +1,6 @@
-import os
-import nltk
 from sumy.parsers.plaintext import PlaintextParser
 from sumy.nlp.tokenizers import Tokenizer
 from sumy.summarizers.lsa import LsaSummarizer
-
-try:
-    nltk.data.find('tokenizers/punkt')
-except LookupError:
-    nltk.download('punkt', quiet=True)
-    nltk.download('punkt_tab', quiet=True)
 
 def get_english_summary(text, sentences_count=3):
     """
@@ -18,6 +10,9 @@ def get_english_summary(text, sentences_count=3):
     """
     if not text or not text.strip():
         return ""
+
+    # Keep synchronous page summaries bounded for large extracted pages.
+    text = text[:20000]
 
     try:
         parser = PlaintextParser.from_string(text, Tokenizer("english"))

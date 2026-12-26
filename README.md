@@ -28,10 +28,15 @@ The product is designed for:
 - **Page-by-page translation** — translate only the page the reader opens.
 - **Source-aware caching** — reuse a cached translation only when the source page text is unchanged.
 - **AI reading tutor** — ask questions about the active page.
+- **Page summaries** — create a short extractive recap alongside each translation.
+- **Translation feedback** — rate a page translation and optionally explain what needs work.
+- **Book search** — search source and translated text on pages already translated.
 - **Text-to-speech** — listen to translated text after signing in.
 - **Bookmarks and notes** — save important pages and reading notes.
 - **Reading progress** — resume books from the last saved page.
 - **Vocabulary API** — save, update, list, and delete vocabulary items with context.
+- **Vocabulary review** — practice saved words with reveal-the-meaning flashcards.
+- **Data export** — download reading data as JSON and a book's notes as CSV.
 - **Tags and library dashboard** — organize books and track reading activity.
 - **Django admin** — manage books, users, translations, logs, and reading data.
 - **Light/dark mode and responsive UI** — designed for desktop and smaller screens.
@@ -42,15 +47,16 @@ Anuvad.ai is an alpha application. Please keep these limitations in mind:
 
 - Uploading requires an account.
 - Text-based PDFs work best.
-- Scanned or image-only PDFs may require OCR and may not translate correctly.
+- Scanned or image-only PDFs use browser-based English/Hindi OCR when the OCR library and language data can load; low-quality scans may still be inaccurate.
 - Complex tables, multi-column layouts, charts, and embedded text are not
   guaranteed to preserve their original structure in the translation pane.
 - AI translations can contain mistakes. Verify important medical, legal,
   academic, or technical information against the original source.
-- The active-page tutor is not a full-book research assistant yet.
+- Book-wide tutor/search only uses pages that have already been translated; it is not a full-book research assistant yet.
 - Uploaded text may be sent to configured third-party AI, translation, or TTS
   providers. Do not upload confidential material unless you understand the
   provider and retention policies.
+- The upload form asks readers to acknowledge provider processing before saving a book.
 
 ## How it works
 
@@ -170,6 +176,20 @@ GROQ_API_KEY=gsk_your_key_here
 available only when `DEBUG=True` is explicitly set. Production must provide a
 real `SECRET_KEY`.
 
+Google sign-in is wired through django-allauth. To enable it on Vercel, add
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to the Vercel Production
+environment, then redeploy. In Google Cloud OAuth credentials, set the
+production origin to `https://anuvad-alpha.vercel.app` and add this authorized
+redirect URI:
+
+```text
+https://anuvad-alpha.vercel.app/accounts/google/login/callback/
+```
+
+For local testing, add `http://127.0.0.1:8000` as an authorized origin and
+`http://127.0.0.1:8000/accounts/google/login/callback/` as an authorized
+redirect URI. The app requests only the profile and email scopes.
+
 ### 5. Prepare the database
 
 ```bash
@@ -214,8 +234,10 @@ GROQ_API_KEY=gsk_your_key_here
 
 The storage variables are the standard names used by `django-storages` for an
 S3-compatible provider. Provision the bucket before deploying and configure
-its access policy deliberately. Private PDFs should be served through an
-appropriate signed/private-storage strategy rather than exposed publicly.
+its access policy deliberately. Keep the bucket private and enable the
+provider's block-public-access setting. PDFs are streamed through an
+authenticated reader route that checks book ownership. Existing objects that
+were uploaded with public ACLs must have those ACLs revoked separately.
 
 Optional security settings include:
 
@@ -301,21 +323,19 @@ Before deploying, also verify:
 - Keep `.env`, API keys, OAuth secrets, and storage credentials out of Git.
 - Use a strong, unique production `SECRET_KEY`.
 - Use PostgreSQL and persistent object storage in production.
-- Restrict PDF access to the owning user and review object-storage permissions.
+- Keep object storage private; PDFs pass through an authenticated owner check.
 - Treat uploaded PDF text as untrusted input.
 - Add provider-specific privacy and retention information before public launch.
 - Do not rely on AI output for medical, legal, financial, or safety-critical decisions.
 
 ## Roadmap
 
-- OCR support for scanned PDFs
 - Better table and multi-column layout handling
-- Full-book search and retrieval-augmented Q&A
-- Vocabulary UI with revision and flashcards
+- Index all pages for full-book retrieval-augmented Q&A
+- Spaced-repetition scheduling for vocabulary review
 - Password reset and email verification
-- Signed private PDF URLs
 - Background translation jobs and progress tracking
-- Translation quality evaluation and user feedback tools
+- Translation quality evaluation dashboards
 
 ## Contributing
 

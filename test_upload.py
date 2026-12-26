@@ -8,7 +8,7 @@ from reader.models import Book
 c = Client(SERVER_NAME='127.0.0.1')
 c.login(username='testuser', password='password')
 with open('/Users/ajayvishwakarma/Desktop/godan.pdf', 'rb') as pdf_file:
-    response = c.post('/dashboard/', {'title': 'Godan', 'pdf_file': pdf_file}, follow=True)
+    response = c.post('/dashboard/', {'title': 'Godan', 'pdf_file': pdf_file, 'privacy_ack': 'on'}, follow=True)
 
 print("Status Code:", response.status_code)
 if response.status_code == 200:

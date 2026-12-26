@@ -1183,7 +1183,8 @@
         <div class="nav-right">
             <ul class="nav-links">
                 <li><a href="{% url 'profile_view' %}">Profile</a></li>
-                <li><a href="{% url 'logout_user' %}">Logout</a></li>
+                <li><a href="{% url 'export_account_data' %}">Export my data</a></li>
+                <li><form method="post" action="{% url 'logout_user' %}">{% csrf_token %}<button type="submit">Logout</button></form></li>
             </ul>
             <a href="{% url 'dashboard' %}#upload-section" class="btn-pill">Upload</a>
             <button id="btn-theme" title="Toggle Dark Mode" style="margin-left:16px; border-radius:50%; width:38px; height:38px; display:flex; align-items:center; justify-content:center; border:1px solid var(--border-dark); background:transparent; color:var(--fg); cursor:pointer;">
@@ -1282,11 +1283,30 @@
                     <div style="margin-bottom: 16px; text-align: left;">
                         <input type="file" name="pdf_file" id="id_pdf_file" accept=".pdf" required style="width: 100%; font-family: var(--ff-body); font-size: 14px; color: var(--gray-1); cursor: pointer;">
                     </div>
+                    <label style="display:flex;align-items:flex-start;gap:10px;text-align:left;font-size:13px;line-height:1.5;color:var(--gray-1);">
+                        <input type="checkbox" name="privacy_ack" required style="margin-top:3px;">
+                        I understand that page text may be sent to configured translation, AI, or speech providers.
+                    </label>
                     <button type="submit" class="btn-pill btn-pill-filled" style="width: 100%; margin-top: 12px; padding: 16px;">
                         Upload &amp; Read
                     </button>
                 </form>
             </div>
+        </div>
+    </section>
+
+    <section class="container" style="padding-top: 28px; padding-bottom: 48px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
+            <div><h3 class="library-title" style="margin-bottom:6px;">Vocabulary review</h3><p style="margin:0;color:var(--gray-1);">Practice words you have saved while reading.</p></div>
+            <button id="vocabReviewBtn" class="btn-pill btn-pill-filled" type="button">Start review</button>
+        </div>
+        <div id="vocabReviewCard" hidden style="margin-top:20px;max-width:620px;padding:24px;border:1px solid var(--border-dark);border-radius:16px;">
+            <div id="vocabReviewProgress" style="font-size:12px;opacity:.65;margin-bottom:12px;"></div>
+            <h4 id="vocabReviewWord" style="font-size:28px;margin:0 0 8px;"></h4>
+            <p id="vocabReviewContext" style="color:var(--gray-1);"></p>
+            <p id="vocabReviewAnswer" hidden style="font-size:20px;font-weight:700;"></p>
+            <button id="vocabShowAnswer" class="btn-pill" type="button">Show meaning</button>
+            <button id="vocabNext" class="btn-pill btn-pill-filled" type="button" hidden>Next word</button>
         </div>
     </section>
 
@@ -1374,7 +1394,55 @@
             }
         });
     </script>
-    </section>
+
+    <script>
+        (() => {
+            const start = document.getElementById('vocabReviewBtn');
+            const card = document.getElementById('vocabReviewCard');
+            if (!start || !card) return;
+            let words = [];
+            let index = 0;
+            const showCard = () => {
+                if (!words.length) {
+                    document.getElementById('vocabReviewWord').textContent = 'No saved words yet';
+                    document.getElementById('vocabReviewProgress').textContent = 'Save vocabulary from the reader to build your deck.';
+                    document.getElementById('vocabShowAnswer').hidden = true;
+                    document.getElementById('vocabNext').hidden = true;
+                    return;
+                }
+                const item = words[index];
+                document.getElementById('vocabReviewWord').textContent = item.english_word;
+                document.getElementById('vocabReviewContext').textContent = item.context_sentence || '';
+                document.getElementById('vocabReviewAnswer').textContent = item.hindi_translation;
+                document.getElementById('vocabReviewAnswer').hidden = true;
+                document.getElementById('vocabReviewProgress').textContent = `Card ${index + 1} of ${words.length}`;
+                document.getElementById('vocabShowAnswer').hidden = false;
+                document.getElementById('vocabNext').hidden = true;
+            };
+            start.addEventListener('click', async () => {
+                try {
+                    const response = await fetch('{% url "api_vocabulary" %}');
+                    const data = await response.json();
+                    words = data.vocabulary || [];
+                    index = 0;
+                    card.hidden = false;
+                    showCard();
+                } catch (_) {
+                    card.hidden = false;
+                    document.getElementById('vocabReviewWord').textContent = 'Could not load vocabulary';
+                }
+            });
+            document.getElementById('vocabShowAnswer').addEventListener('click', () => {
+                document.getElementById('vocabReviewAnswer').hidden = false;
+                document.getElementById('vocabShowAnswer').hidden = true;
+                document.getElementById('vocabNext').hidden = false;
+            });
+            document.getElementById('vocabNext').addEventListener('click', () => {
+                index = (index + 1) % words.length;
+                showCard();
+            });
+        })();
+    </script>
 
 
 

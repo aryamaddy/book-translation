@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     Book, TranslationCache, Vocabulary, UserProfile,
-    ErrorLog, ReadingProgress, Bookmark, BookTag, BookTagAssignment
+    ErrorLog, ReadingProgress, Bookmark, BookTag, BookTagAssignment, TranslationFeedback
 )
 
 @admin.register(Book)
@@ -17,6 +17,12 @@ class TranslationCacheAdmin(admin.ModelAdmin):
     list_filter = ('language', 'book')
     search_fields = ('book__title', 'english_text', 'hindi_text')
     ordering = ('book', 'page_number')
+
+@admin.register(TranslationFeedback)
+class TranslationFeedbackAdmin(admin.ModelAdmin):
+    list_display = ('book', 'page_number', 'language', 'rating', 'user', 'created_at')
+    list_filter = ('language', 'rating', 'created_at')
+    search_fields = ('book__title', 'user__username', 'comment')
 
 @admin.register(Vocabulary)
 class VocabularyAdmin(admin.ModelAdmin):

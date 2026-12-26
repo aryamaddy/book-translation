@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Reading: {{ book.title }} — Anuvad.ai</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 
     <!-- Fonts -->
     <link href="https://api.fontshare.com/v2/css?f[]=clash-display@700&f[]=satoshi@500,700&display=swap"
@@ -791,6 +792,9 @@
                             <path d="M3 3v5h5"></path>
                         </svg>
                     </button>
+                    <button id="btnPageSummary" class="btn-speak" type="button" title="Show a short summary">Summary</button>
+                    <button id="btnSearchBook" class="btn-speak" type="button" title="Search pages translated in this book">Search book</button>
+                    <a class="btn-speak" href="{% url 'export_book_notes' book.id %}" title="Download this book's notes">Export notes</a>
                     <button id="btnSpeak" class="btn-speak" style="display: flex; gap: 6px; align-items: center;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -808,6 +812,16 @@
             </div>
 
             <div class="translation-content" id="translated-text"></div>
+            <div style="display:flex;align-items:center;gap:8px;padding:0 24px 16px;flex-wrap:wrap;">
+                <span style="font-size:12px;color:var(--gray-1);">Was this translation helpful?</span>
+                <button id="feedbackHelpful" class="btn-speak" type="button">Yes</button>
+                <button id="feedbackImprove" class="btn-speak" type="button">Needs work</button>
+                <span id="feedbackStatus" role="status" style="font-size:12px;color:var(--gray-1);"></span>
+            </div>
+            <section id="page-summary" hidden style="margin: 0 24px 24px; padding: 16px; border: 1px solid var(--border-dark); border-radius: 12px;">
+                <strong>Page summary</strong>
+                <p id="page-summary-text" style="white-space: pre-wrap; margin-bottom: 0;">Translate a page to create its summary.</p>
+            </section>
         </div>
     </div>
 
@@ -821,9 +835,61 @@
 
     <script>
         // ─── State ───────────────────────────────────────
-        const pdfUrl = '{{ book.pdf_file.url }}';
+        const pdfUrl = '{% url "book_pdf" book.id %}';
         const bookId = {{ book.id }};
         const csrfToken = '{{ csrf_token }}';
+        const tesseractReady = new Promise((resolve, reject) => {
+            if (window.Tesseract) return resolve();
+            const script = document.querySelector('script[src*="tesseract"]');
+            if (!script) return reject(new Error('OCR library unavailable'));
+            script.addEventListener('load', resolve, {once: true});
+            script.addEventListener('error', () => reject(new Error('OCR library failed to load')), {once: true});
+        });
+        let activePageSummary = '';
+        const pageSummaryCache = {};
+        const summaryBox = document.getElementById('page-summary');
+        const summaryTextEl = document.getElementById('page-summary-text');
+        document.getElementById('btnPageSummary').addEventListener('click', () => {
+            summaryBox.hidden = !summaryBox.hidden;
+            summaryTextEl.textContent = activePageSummary || 'Translate a page to create its summary.';
+        });
+        document.getElementById('btnSearchBook').addEventListener('click', async () => {
+            const query = window.prompt('Search translated pages in this book:');
+            if (!query || query.trim().length < 2) return;
+            try {
+                const response = await fetch(`/api/books/${bookId}/search/?q=${encodeURIComponent(query.trim())}`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Search failed.');
+                if (!data.results.length) {
+                    window.alert('No matches in pages that have already been translated.');
+                    return;
+                }
+                const resultText = data.results.slice(0, 10).map(item => `Page ${item.page_number}: ${item.source_excerpt.slice(0, 220)}`).join('\n\n');
+                window.alert(`Matches in translated pages:\n\n${resultText}`);
+            } catch (error) {
+                window.alert(error.message || 'Book search is unavailable.');
+            }
+        });
+        async function sendTranslationFeedback(rating) {
+            if (!['hindi', 'hinglish', 'english'].includes(currentLang)) {
+                document.getElementById('feedbackStatus').textContent = 'Choose a translation language first.';
+                return;
+            }
+            const comment = rating === 1 ? (window.prompt('What should be improved? (optional)') || '') : '';
+            try {
+                const response = await fetch('/api/translation-feedback/', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+                    body: JSON.stringify({book_id: bookId, page_number: pageNum, language: currentLang, rating, comment})
+                });
+                const data = await response.json();
+                document.getElementById('feedbackStatus').textContent = response.ok ? 'Thanks for the feedback.' : (data.error || 'Could not save feedback.');
+            } catch (_) {
+                document.getElementById('feedbackStatus').textContent = 'Could not save feedback.';
+            }
+        }
+        document.getElementById('feedbackHelpful').addEventListener('click', () => sendTranslationFeedback(5));
+        document.getElementById('feedbackImprove').addEventListener('click', () => sendTranslationFeedback(1));
 
         let pdfDoc = null;
         let pageNum = parseInt(localStorage.getItem('anuvad_book_' + bookId + '_page')) || 1;
@@ -1252,6 +1318,39 @@
                 });
 
                 const cleanedText = paragraphs.filter(p => p.length > 0).join('\n\n').trim();
+
+                if (!cleanedText) {
+                    loaderEl.classList.add('show');
+                    loaderEl.querySelector('.loader-text').textContent = 'Recognizing scanned page…';
+                    const ocrCanvas = document.createElement('canvas');
+                    const ocrViewport = page.getViewport({ scale: 2 });
+                    ocrCanvas.width = ocrViewport.width;
+                    ocrCanvas.height = ocrViewport.height;
+                    page.render({ canvasContext: ocrCanvas.getContext('2d'), viewport: ocrViewport }).promise
+                        .then(() => tesseractReady)
+                        .then(() => window.Tesseract.recognize(ocrCanvas, 'eng+hin'))
+                        .then(({ data }) => {
+                            if (num !== pageNum) return;
+                            const ocrText = (data.text || '').trim();
+                            if (!ocrText) {
+                                loaderEl.classList.remove('show');
+                                translatedTextEl.textContent = 'OCR could not read text on this page.';
+                                translatedTextEl.style.display = 'block';
+                                return;
+                            }
+                            pageTextMap[num] = ocrText;
+                            currentPageText = ocrText;
+                            if (currentLang !== 'normal') fetchTranslation(bookId, num, ocrText, currentLang);
+                            else loaderEl.classList.remove('show');
+                        })
+                        .catch(() => {
+                            if (num !== pageNum) return;
+                            loaderEl.classList.remove('show');
+                            translatedTextEl.textContent = 'OCR failed to process this page. Try a clearer scan.';
+                            translatedTextEl.style.display = 'block';
+                        });
+                    return;
+                }
                 pageTextMap[num] = cleanedText;
 
                 // Strict guard before triggering translation
@@ -1266,6 +1365,8 @@
 
         // ─── Fetch Translation from Backend ──────────────
         function fetchTranslation(bookId, pageNumber, englishText, language, forceRefresh = false) {
+            activePageSummary = '';
+            summaryTextEl.textContent = 'Creating page summary…';
             // Guard: don't request translation if page has already changed
             if (pageNumber !== pageNum) {
                 return;
@@ -1273,6 +1374,7 @@
 
             const cacheKey = `${bookId}_${pageNumber}_${language}`;
             if (!forceRefresh && translationCache[cacheKey]) {
+                activePageSummary = pageSummaryCache[cacheKey] || '';
                 loaderEl.classList.remove('show');
                 translatedTextEl.textContent = translationCache[cacheKey];
                 translatedTextEl.style.display = 'block';
@@ -1324,9 +1426,10 @@
                 translatedTextEl.style.display = 'block';
 
                 if (data.error) {
-                    translatedTextEl.innerHTML =
-                        '<span class="error-text">Error: ' + data.error + '</span>';
+                    translatedTextEl.textContent = 'Error: ' + data.error;
                 } else {
+                        activePageSummary = data.summary_text || '';
+                        pageSummaryCache[cacheKey] = activePageSummary;
                     const translatedResult = data.hindi_text || '';
                     translationCache[cacheKey] = translatedResult;
                     translatedTextEl.textContent = translatedResult;
@@ -1545,8 +1648,10 @@
                             'X-CSRFToken': typeof csrfToken !== 'undefined' ? csrfToken : ''
                         },
                         body: JSON.stringify({
+                            book_id: bookId,
                             question: q,
-                            page_text: pageText
+                            page_text: pageText,
+                            scope: document.getElementById('askBookScope').checked ? 'book' : 'page'
                         })
                     });
                     const data = await res.json();
@@ -1628,6 +1733,9 @@
         <div class="chat-messages" id="chatMessages">
             <div class="msg ai">Hello! Ask me anything about the page you are currently reading.</div>
         </div>
+        <label style="display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;">
+            <input type="checkbox" id="askBookScope"> Search all translated pages in this book
+        </label>
         <div class="chat-input-area">
             <input type="text" id="chatInput" class="chat-input" placeholder="Type a question...">
             <button id="btnSendChat" class="btn-send">Send</button>
