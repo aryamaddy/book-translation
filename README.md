@@ -229,7 +229,11 @@ AWS_STORAGE_BUCKET_NAME=media
 GROQ_API_KEY=gsk_your_key_here
 ```
 
-The storage variables are the standard names used by `django-storages` for an
+On Vercel you can connect a **private** Blob store with OIDC instead of
+configuring the five AWS variables. Vercel provides `BLOB_STORE_ID`, which
+selects the private Blob backend even if Neon also sets S3 credentials.
+
+The AWS variables are the standard names used by `django-storages` for an
 S3-compatible provider. Provision the bucket before deploying and configure
 its access policy deliberately. Keep the bucket private and enable the
 provider's block-public-access setting. PDFs are streamed through an

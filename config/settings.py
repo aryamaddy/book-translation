@@ -291,18 +291,26 @@ _storage_env_names = tuple(_storage_env)
 _storage_configured = any(_storage_env.values())
 _missing_storage = [name for name, value in _storage_env.items() if not value]
 
-if IS_VERCEL and _missing_storage:
+# The Neon integration also supplies S3 keys when no bucket is configured.
+# A connected private Vercel Blob store takes precedence on Vercel.
+_use_blob = IS_VERCEL and bool(os.environ.get('BLOB_STORE_ID', '').strip())
+if IS_VERCEL and not _use_blob and _missing_storage:
     raise ValueError(
         'Vercel requires complete object storage configuration for uploads. '
         f'Missing: {", ".join(_missing_storage)}.'
     )
-if _storage_configured and _missing_storage:
+if not _use_blob and _storage_configured and _missing_storage:
     raise ValueError(
         'Object storage configuration is incomplete. '
         f'Set all of: {", ".join(_storage_env_names)}.'
     )
 
-if not _missing_storage:
+if _use_blob:
+    STORAGES = {
+        'default': {'BACKEND': 'reader.storage.PrivateBlobStorage'},
+        'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+    }
+elif not _missing_storage:
     INSTALLED_APPS.append('storages')
     STORAGES = {
         "default": {

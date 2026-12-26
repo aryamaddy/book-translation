@@ -20,3 +20,4 @@ django-ratelimit>=4.1.0
 filetype>=1.2.0
 django-storages
 boto3
+vercel-blob==0.6.6
