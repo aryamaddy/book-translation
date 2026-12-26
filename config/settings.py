@@ -226,6 +226,8 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+# Vercel bundles Django's admin assets inside the Python function.
+WHITENOISE_USE_FINDERS = IS_VERCEL
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 
 # Media files (Uploaded PDFs)

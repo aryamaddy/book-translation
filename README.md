@@ -6,7 +6,7 @@ Anuvad.ai is an AI-assisted PDF reading application for bilingual readers. It
 keeps the original PDF visible in a split-screen reader and generates readable
 Hindi, Hinglish, or English text page by page.
 
-**Live app:** [anuvad-alpha.vercel.app](https://anuvad-alpha.vercel.app/)
+**Live app:** [book-translation-sand.vercel.app](https://book-translation-sand.vercel.app/)
 
 ## Why Anuvad.ai?
 
