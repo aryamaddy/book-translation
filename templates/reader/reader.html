@@ -426,7 +426,7 @@
             line-height: 1.85;
             color: #222;
             white-space: pre-wrap;
-            /* Crucial for rendering line breaks properly */
+            overflow-wrap: anywhere;
         }
 
         body.dark-mode .translation-content {
@@ -1136,6 +1136,8 @@
         }
 
         function setLang(lang) {
+            activeTranslationController?.abort();
+            currentTranslationRequestId++;
             currentLang = lang;
             localStorage.setItem('anuvad_lang', lang);
             stopSpeech();
@@ -1166,7 +1168,7 @@
             }
 
             // Re-translate or show original text if we have text
-            const textToUse = pageTextMap[pageNum] || currentPageText;
+            const textToUse = pageTextMap[pageNum];
             if (textToUse && lang !== 'normal') {
                 fetchTranslation(bookId, pageNum, textToUse, currentLang);
             }
@@ -1206,7 +1208,7 @@
                 if (translationCache[cacheKey]) {
                     // Instant display if cached in client memory
                     loaderEl.classList.remove('show');
-                    translatedTextEl.textContent = translationCache[cacheKey];
+                    displayTranslation(translationCache[cacheKey]);
                     translatedTextEl.style.display = 'block';
                 } else {
                     translatedTextEl.style.display = 'none';
@@ -1256,14 +1258,77 @@
         }
 
         // ─── Extract Text (Preserving Line Breaks & Removing Watermarks) ───────
-        function extractAndTranslate(page, num) {
+        function extractBookText(items) {
+            const lines = [];
+            let line = '', baseline = null, height = 0, right = null, separated = false;
+            function commit() {
+                if (line.trim()) lines.push(line.trim());
+                line = '';
+                baseline = right = null;
+            }
+            for (const item of items) {
+                if (!item.str?.trim()) {
+                    separated = separated || Boolean(item.str);
+                    continue;
+                }
+                const [, , , , x, y] = item.transform;
+                const size = Math.abs(item.height || item.transform[3]) || 12;
+                const dy = baseline === null ? 0 : y - baseline;
+                const gap = right === null ? 0 : x - right;
+                const value = item.str.trim();
+                // Use position and relative font size to distinguish an exponent from a new line.
+                const script = line && size < height * 0.9 && Math.abs(dy) > height * 0.15
+                    && Math.abs(dy) < height * 0.85 && Math.abs(gap) < height * 0.45
+                    && /^[0-9a-zA-Z+\u2212-]+$/.test(value);
+                if (script) {
+                    line += (dy > 0 ? '^' : '_') + (value.length === 1 ? value : '(' + value + ')');
+                } else {
+                    if (Math.abs(dy) > height * 0.55 || gap < -height * 2) commit();
+                    if (baseline === null) {
+                        baseline = y;
+                        height = size;
+                    }
+                    if (line && (separated || gap > size * 0.09 || /^\s/.test(item.str) || /\s$/.test(line))) {
+                        line = line.trimEnd() + ' ';
+                    }
+                    line += item.str.trimStart();
+                }
+                right = x + item.width;
+                separated = false;
+            }
+            commit();
+            const layout = /[=<>+^_\u00b2\u00b3\u2212\u2200-\u22ff]|\d\s*[-/]\s*\d|^\s*(?:\d+[.)]|[A-Z][.)]|[-\u2022]|\d+$)/;
+            let text = '', previous = '', paragraphSize = 0;
+            for (const row of lines) {
+                if (/^(?:scanned (?:by|with) (?:camscanner|adobe scan|wps)|downloaded from |https?:\/\/\S+$|www\.\S+$|t\.me\/|hindustanbooks\.com$)/i.test(row)) continue;
+                if (text) {
+                    if (/[a-z]{3,}-$/.test(previous) && /^[a-z]/.test(row) && !layout.test(previous) && !layout.test(row)) {
+                        text = text.slice(0, -1);
+                    } else if (layout.test(row) || layout.test(previous)) {
+                        text += '\n';
+                        paragraphSize = 0;
+                    } else if (/[.!?\u0964:]$/.test(previous) || previous.length < 35 || paragraphSize + row.length > 3000) {
+                        text += '\n\n';
+                        paragraphSize = 0;
+                    } else {
+                        text += ' ';
+                    }
+                }
+                text += row;
+                paragraphSize += row.length;
+                previous = row;
+            }
+            return text;
+        }
+
+        function extractAndTranslate(page, num, forceRefresh = false) {
             if (num !== pageNum) return;
 
             // If already extracted for this page, use cached text immediately
             if (pageTextMap[num]) {
                 currentPageText = pageTextMap[num];
                 if (currentLang !== 'normal') {
-                    fetchTranslation(bookId, num, currentPageText, currentLang);
+                    fetchTranslation(bookId, num, currentPageText, currentLang, forceRefresh);
                 }
                 return;
             }
@@ -1272,52 +1337,7 @@
                 // Guard: if user navigated away while getTextContent was resolving, abort!
                 if (num !== pageNum) return;
 
-                let englishText = '';
-                let lastY = null;
-
-                textContent.items.forEach(item => {
-                    if (lastY !== null && Math.abs(item.transform[5] - lastY) > 5) {
-                        // If Y coordinate changes significantly, it's a new line.
-                        // Add double newline to ensure it breaks as a paragraph in translation.
-                        englishText += '\n\n';
-                    } else if (englishText.length > 0 && !englishText.endsWith(' ') && !englishText.endsWith('\n')) {
-                        // On same line, add a space if not present
-                        englishText += ' ';
-                    }
-                    englishText += item.str;
-                    lastY = item.transform[5];
-                });
-
-                // --- Comprehensive Watermark & Header/Footer Cleaner ---
-                const urlRegex = /(?:https?:\/\/|www\.)[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?|[a-zA-Z0-9-]+\.(?:com|org|net|in|co\.in|edu|gov)\b(?:\/[^\s]*)?/gi;
-                const watermarkPatterns = [
-                    /hindustanbooks\.com/i,
-                    /t\.me\/[a-zA-Z0-9_]+/i,
-                    /telegram/i,
-                    /scanned\s*(?:by|with)\s*(?:camscanner|adobe\s*scan|wps)/i,
-                    /pdfdrive(?:\.com)?/i,
-                    /@\w+/i,
-                    /downloaded\s*from/i,
-                ];
-
-                let paragraphs = englishText.split('\n\n');
-
-                paragraphs = paragraphs.map(p => {
-                    const trimmed = p.trim();
-                    for (const pat of watermarkPatterns) {
-                        if (pat.test(trimmed)) {
-                            return '';
-                        }
-                    }
-                    let textWithoutUrl = trimmed.replace(urlRegex, '').trim();
-                    // If empty or standalone page number (e.g. '1', '- 12 -')
-                    if (/^[-—\s]*\d+[-—\s]*$/.test(textWithoutUrl)) {
-                        return '';
-                    }
-                    return textWithoutUrl;
-                });
-
-                const cleanedText = paragraphs.filter(p => p.length > 0).join('\n\n').trim();
+                const cleanedText = extractBookText(textContent.items);
 
                 if (!cleanedText) {
                     loaderEl.classList.add('show');
@@ -1340,7 +1360,7 @@
                             }
                             pageTextMap[num] = ocrText;
                             currentPageText = ocrText;
-                            if (currentLang !== 'normal') fetchTranslation(bookId, num, ocrText, currentLang);
+                            if (currentLang !== 'normal') fetchTranslation(bookId, num, ocrText, currentLang, forceRefresh);
                             else loaderEl.classList.remove('show');
                         })
                         .catch(() => {
@@ -1357,13 +1377,34 @@
                 if (num === pageNum) {
                     currentPageText = cleanedText;
                     if (currentLang !== 'normal') {
-                        fetchTranslation(bookId, num, currentPageText, currentLang);
+                        fetchTranslation(bookId, num, currentPageText, currentLang, forceRefresh);
                     }
                 }
             });
         }
 
         // ─── Fetch Translation from Backend ──────────────
+        function displayTranslation(text) {
+            translatedTextEl.textContent = text;
+            if (currentLang !== 'hinglish') return;
+            // Only typeset unambiguous numeric powers and indices. All PDF text stays inert.
+            const tokens = /([a-zA-Z0-9\u03b1-\u03c9)])([\^_])(\d+)(?![\da-zA-Z]|\.\d)/g;
+            const fragment = document.createDocumentFragment();
+            let cursor = 0;
+            for (const match of text.matchAll(tokens)) {
+                fragment.append(text.slice(cursor, match.index + 1));
+                const exponent = document.createElement(match[2] === '^' ? 'sup' : 'sub');
+                exponent.textContent = match[3];
+                exponent.setAttribute('aria-label', (match[2] === '^' ? 'power ' : 'subscript ') + match[3]);
+                fragment.append(exponent);
+                cursor = match.index + match[0].length;
+            }
+            if (cursor) {
+                fragment.append(text.slice(cursor));
+                translatedTextEl.replaceChildren(fragment);
+            }
+        }
+
         function fetchTranslation(bookId, pageNumber, englishText, language, forceRefresh = false) {
             activePageSummary = '';
             summaryTextEl.textContent = 'Creating page summary…';
@@ -1376,7 +1417,7 @@
             if (!forceRefresh && translationCache[cacheKey]) {
                 activePageSummary = pageSummaryCache[cacheKey] || '';
                 loaderEl.classList.remove('show');
-                translatedTextEl.textContent = translationCache[cacheKey];
+                displayTranslation(translationCache[cacheKey]);
                 translatedTextEl.style.display = 'block';
                 return;
             }
@@ -1391,6 +1432,7 @@
             const thisReqId = ++currentTranslationRequestId;
 
             translatedTextEl.style.display = 'none';
+            loaderEl.querySelector('.loader-text').textContent = 'Translating…';
             loaderEl.classList.add('show');
 
             fetch('/api/translate-page/', {
@@ -1432,7 +1474,7 @@
                         pageSummaryCache[cacheKey] = activePageSummary;
                     const translatedResult = data.hindi_text || '';
                     translationCache[cacheKey] = translatedResult;
-                    translatedTextEl.textContent = translatedResult;
+                    displayTranslation(translatedResult);
                 }
             })
             .catch(err => {
@@ -1459,29 +1501,7 @@
             delete translationCache[cacheKey];
             delete pageTextMap[pageToRefresh];
 
-            pdfDoc.getPage(pageToRefresh).then(p => {
-                p.getTextContent().then(textContent => {
-                    if (pageToRefresh !== pageNum) return;
-                    let extractedText = '';
-                    let lastY = -1;
-                    textContent.items.forEach(item => {
-                        const str = item.str.trim();
-                        if (str.length === 0) return;
-                        if (str.match(/Anuvad\.ai/i)) return;
-                        if (str.match(/^\d+$/) && str === String(pageToRefresh)) return;
-                        if (lastY !== -1 && Math.abs(item.transform[5] - lastY) > 12) {
-                            extractedText += '\n';
-                        } else if (lastY !== -1) {
-                            extractedText += ' ';
-                        }
-                        extractedText += str;
-                        lastY = item.transform[5];
-                    });
-                    pageTextMap[pageToRefresh] = extractedText;
-                    currentPageText = extractedText;
-                    fetchTranslation(bookId, pageToRefresh, currentPageText, currentLang, true);
-                });
-            });
+            pdfDoc.getPage(pageToRefresh).then(page => extractAndTranslate(page, pageToRefresh, true));
         });
 
         // ─── Page Navigation ─────────────────────────────
@@ -1545,7 +1565,7 @@
                 if (currentAudio && !currentAudio.paused) {
                     stopSpeech();
                 } else {
-                    const textToRead = translatedTextEl.textContent;
+                    const textToRead = translationCache[bookId + '_' + pageNum + '_' + currentLang] || translatedTextEl.textContent;
                     if (!textToRead || !textToRead.trim()) return;
 
                     btnSpeak.textContent = '⏳ Loading...';
@@ -1635,7 +1655,8 @@
                     const translatedTextEl = document.getElementById('translated-text');
                     const englishContentEl = document.getElementById('english-content');
                     if (translatedTextEl && translatedTextEl.innerText) {
-                        pageText += "Translated text:\n" + translatedTextEl.innerText + "\n";
+                        const originalNotation = translationCache[bookId + '_' + pageNum + '_' + currentLang];
+                        pageText += "Translated text:\n" + (originalNotation || translatedTextEl.innerText) + "\n";
                     }
                     if (englishContentEl && englishContentEl.innerText) {
                         pageText += "Original text:\n" + englishContentEl.innerText;

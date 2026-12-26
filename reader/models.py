@@ -24,6 +24,7 @@ class TranslationCache(models.Model):
     book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='translations')
     page_number = models.IntegerField()
     language = models.CharField(max_length=10, choices=LANGUAGE_CHOICES, default='hindi')
+    engine_version = models.PositiveSmallIntegerField(null=True, editable=False)
     english_text = models.TextField()
     hindi_text = models.TextField()
     summary_text = models.TextField(blank=True, null=True)

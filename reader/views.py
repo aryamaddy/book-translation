@@ -20,7 +20,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie, requires_csrf_token
 from .models import Book, TranslationCache, TranslationFeedback, Vocabulary, UserProfile, ErrorLog, ReadingProgress, Bookmark, BookTag, BookTagAssignment
 from .forms import BookForm, UserProfileForm, RegisterForm, PageTranslationForm, AskBookForm, TTSForm
 from django_ratelimit.decorators import ratelimit
-from .hinglish_engine import translate_to_natural_hinglish
+from .hinglish import translate as translate_hinglish
 from gtts import gTTS
 from io import BytesIO
 
@@ -46,10 +46,11 @@ except ImportError:
 
 # ── Groq Config (for premium Hinglish) ──
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+HINGLISH_GROQ_API_KEY = os.getenv('HINGLISH_GROQ_API_KEY') or GROQ_API_KEY
 GROQ_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 GROQ_AVAILABLE = bool(GROQ_API_KEY)
 
-if GROQ_AVAILABLE:
+if GROQ_AVAILABLE or HINGLISH_GROQ_API_KEY:
     from groq import Groq
 
 
@@ -679,88 +680,44 @@ def _translate_chunks_english(text):
 
 
 def _translate_to_hinglish(english_text):
-    """
-    Translate text to natural, accurate conversational Hinglish (romanized Hindi)
-    using Groq with specialized bilingual contextual understanding, or high-fidelity fallback.
-    """
-    cleaned_text = _clean_hindi_ocr(english_text)
-    if not cleaned_text.strip():
-        return ""
+    """Use structured responses so missing lines and changed formulas can be rejected."""
+    providers = []
 
-    is_english = len(re.findall(r'[a-zA-Z]', cleaned_text)) > len(re.findall(r'[\u0900-\u097F]', cleaned_text))
-
-    if is_english:
-        prompt = (
-            "You are an expert bilingual Indian literary translator. "
-            "Translate the following English passage into natural, fluent, engaging conversational HINGLISH "
-            "(Hindi written in Roman/Latin script, the way modern educated Indians talk, read, and explain ideas). "
-            "\nCRITICAL RULES:\n"
-            "1. Use natural Roman Hindi words for grammar, verbs, connectors, and sentence flow (e.g. 'karta hai', 'zaroori hai', 'lekin', 'kyunki', 'samajhna padega', 'hamesha', 'isliye').\n"
-            "2. Keep important technical, business, military, and conceptual nouns in English as educated Indians naturally do (e.g. 'art of war', 'strategy', 'state', 'vital importance', 'life and death', 'decision', 'discipline').\n"
-            "3. STRICTLY output in Roman/Latin script. Do NOT output Devanagari script. Do NOT output pure English.\n"
-            "4. Output ONLY the clean Hinglish translation without any quotes, preambles, or markdown formatting."
-        )
-    else:
-        prompt = (
-            "You are an expert Indian literary editor and translator. "
-            "The user will provide text extracted from a Hindi book that may contain font encoding or OCR corruptions. "
-            "Fix character substitutions, broken words, and translate/transliterate it into natural, fluent, and highly accurate HINGLISH "
-            "(conversational Hindi written in English/Latin script). "
-            "\nCRITICAL RULES:\n"
-            "1. Fix character names and terms accurately into standard Romanized Hindi (e.g. 'Dhaniya', 'bailon', 'maalik', 'sikod kar', 'katar-byont').\n"
-            "2. Keep the natural Indian storytelling tone, emotions, and dialogue style.\n"
-            "3. Use standard Romanized Hindi spellings (e.g. 'nahi', 'apni', 'chinta', 'kaha', 'main', 'kyun').\n"
-            "4. STRICTLY output in Roman/Latin script. Do NOT output Devanagari script.\n"
-            "5. Output ONLY the clean Hinglish text, without any quotes, notes, or preamble."
-        )
-
-    if GROQ_AVAILABLE:
-        client = Groq(api_key=GROQ_API_KEY)
-        candidate_models = [GROQ_MODEL, "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-        for m in candidate_models:
-            if not m:
-                continue
-            try:
-                completion = client.chat.completions.create(
-                    model=m,
-                    messages=[
-                        {"role": "system", "content": prompt},
-                        {"role": "user", "content": cleaned_text}
-                    ],
-                    temperature=0.2
-                )
-                result = completion.choices[0].message.content.strip()
-                if result and len(result) > 10:
-                    if result.startswith('```') and result.endswith('```'):
-                        lines = result.split('\n')
-                        result = '\n'.join(lines[1:-1]).strip()
-                    if result.startswith('"') and result.endswith('"'):
-                        result = result[1:-1]
-                    return result
-            except Exception as e:
-                print(f"Groq {m} Hinglish attempt failed: {e}")
-
-    # Try free AI if available
-    if G4FClient:
-        try:
-            g4f_client = G4FClient()
-            completion = g4f_client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[{"role": "user", "content": prompt + "\n\nText:\n" + cleaned_text}]
+    def provider(client, model, structured):
+        def generate(prompt, payload):
+            options = {'response_format': {'type': 'json_object'}} if structured else {}
+            if model == 'qwen/qwen3.8-27b':
+                options['reasoning_effort'] = 'none'
+            result = client.chat.completions.create(
+                model=model,
+                messages=[{'role': 'system', 'content': prompt}, {'role': 'user', 'content': payload}],
+                temperature=0.15,
+                **options,
             )
-            result = completion.choices[0].message.content.strip()
-            if result and len(result) > 10:
-                if result.startswith('"') and result.endswith('"'):
-                    result = result[1:-1]
-                return result
-        except Exception as e:
-            print("g4f Hinglish failed:", e)
+            choice = result.choices[0]
+            if getattr(choice, 'finish_reason', None) == 'length':
+                raise ValueError('Incomplete translation')
+            return choice.message.content
+        return generate
 
-    # Fallback: English -> Hindi -> Romanized Google Translate
-    hindi_text = _translate_conversational_hindi(cleaned_text)
-    if not hindi_text:
-        return cleaned_text
+    if HINGLISH_GROQ_API_KEY:
+        client = Groq(api_key=HINGLISH_GROQ_API_KEY, timeout=35, max_retries=0)
+        for model in dict.fromkeys([GROQ_MODEL, 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']):
+            providers.append(provider(client, model, True))
+    elif G4FClient:
+        providers.append(lambda prompt, payload: provider(G4FClient(), 'gpt-4o-mini', False)(prompt, payload))
 
+    providers.append(_romanized_fallback)
+    return translate_hinglish(english_text, providers)
+
+
+def _romanized_fallback(prompt, payload):
+    """Keep the same line and notation checks on the non-LLM fallback."""
+    source = json.loads(payload)['lines']
+    text = '\n'.join(source.values())
+    hindi_text = _translate_chunks_hindi(text) if not re.search(r'[\u0900-\u097f]', text) else text
+    if not re.search(r'[\u0900-\u097f]', hindi_text):
+        raise ValueError('Translation unavailable')
     url = "https://translate.googleapis.com/translate_a/single"
     chunk_size = 4000
     hindi_chunks = [hindi_text[i:i + chunk_size] for i in range(0, len(hindi_text), chunk_size)]
@@ -788,7 +745,10 @@ def _translate_to_hinglish(english_text):
         except Exception:
             romanized_parts.append(chunk)
 
-    return " ".join(romanized_parts).strip()
+    romanized = ''.join(romanized_parts).strip().splitlines()
+    if len(romanized) != len(source):
+        raise ValueError('Translation lost line breaks')
+    return json.dumps(dict(zip(source, romanized)))
 
 
 @ratelimit(key='user', rate=os.environ.get('RATE_LIMIT_USER', '60/m'), block=False)
@@ -829,10 +789,7 @@ def translate_page(request):
                 ).first()
                 if cache_entry and cache_entry.hindi_text and cache_entry.english_text == english_text:
                     cached_val = cache_entry.hindi_text.strip()
-                    is_bad_cache = False
-                    if language == 'hinglish' and ('(mausam aur samay)' in cached_val or '(zameen aur terrain' in cached_val or '(desh/rajya)' in cached_val):
-                        is_bad_cache = True
-                    if not is_bad_cache:
+                    if language != 'hinglish' or cache_entry.engine_version == 2:
                         cached_summary = cache_entry.summary_text or ''
                         if not cached_summary:
                             from .summarizer import get_english_summary
@@ -861,9 +818,6 @@ def translate_page(request):
             from .summarizer import get_english_summary
             summary_text = get_english_summary(english_text)
 
-            if force_refresh:
-                TranslationCache.objects.filter(book=book, page_number=page_number, language=language).delete()
-                
             TranslationCache.objects.update_or_create(
                 book=book,
                 page_number=page_number,
@@ -871,7 +825,8 @@ def translate_page(request):
                 defaults={
                     'english_text': english_text,
                     'hindi_text': translated_text,
-                    'summary_text': summary_text
+                    'summary_text': summary_text,
+                    'engine_version': 2 if language == 'hinglish' else 1,
                 }
             )
 
