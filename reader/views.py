@@ -5,7 +5,12 @@ from io import StringIO
 import requests as http_requests
 from dotenv import load_dotenv
 from django.contrib.auth.decorators import login_required
-from django.db import models
+from django.db import models, transaction
+from django.contrib import messages
+from django.views.decorators.http import require_http_methods, require_POST
+from django.utils import timezone
+from . import plans
+from .models import PendingUpload
 from django.db.models import Count
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse, HttpResponse, Http404, FileResponse
@@ -63,6 +68,33 @@ def landing_page(request):
     return render(request, 'reader/landing.html')
 
 @login_required(login_url='/')
+@never_cache
+@require_http_methods(['GET', 'POST'])
+def subscription_plans(request):
+    user = request.user
+    if request.method == 'POST':
+        if request.POST.get('action') == 'cancel':
+            request_id = request.POST.get('request_id', '')
+            if not request_id.isdecimal() or len(request_id) > 18:
+                return redirect('plans')
+            changed = user.plan_requests.filter(pk=request_id, status='pending').update(
+                status='cancelled')
+            if changed:
+                messages.success(request, 'Request cancelled.')
+        else:
+            try:
+                plans.request_plan(user, request.POST.get('plan'))
+            except plans.LimitReached as exc:
+                messages.error(request, str(exc))
+        return redirect('plans')
+    return render(request, 'reader/plans.html', {
+        **plans.overview(user), 'options': plans.PLANS.values(),
+        'history': user.plan_requests.exclude(status='pending')[:5],
+    })
+
+
+@login_required(login_url='/')
+@never_cache
 def dashboard(request):
     if not hasattr(request.user, 'profile') or not request.user.profile.onboarded:
         return redirect('onboarding')
@@ -70,46 +102,22 @@ def dashboard(request):
     error = None
     if request.method == 'POST':
         try:
-            ErrorLog.objects.create(action="Dashboard POST", error_message="Received POST request", user_info=request.user.username)
-            if not request.user.is_authenticated:
-                return redirect('landing_page')
-                
             form = BookForm(request.POST, request.FILES)
             if request.POST.get('privacy_ack') != 'on':
-                error = 'Please confirm that you understand book text may be processed by external translation and AI providers.'
-                form.add_error(None, error)
-                raise ValueError('Upload privacy acknowledgement was not accepted.')
-            if form.is_valid():
-                title = form.cleaned_data.get('title')
-                existing_book = Book.objects.filter(title__iexact=title, user=request.user).first()
-                if existing_book:
-                    ErrorLog.objects.create(action="Dashboard Upload Duplicate", error_message="Redirecting to existing book", user_info=request.user.username)
-                    return redirect('reader_view', book_id=existing_book.id)
-                else:
-                    import random
-                    new_book = form.save(commit=False)
-                    new_book.user = request.user
-                    new_book.cover_color = random.randint(0, 7)
-                    new_book.save()
-                    ErrorLog.objects.create(action="Dashboard Upload Success", error_message=f"Book {new_book.id} saved", user_info=request.user.username)
-                    return redirect('reader_view', book_id=new_book.id)
+                error = 'Please confirm the processing notice before uploading.'
+            elif form.is_valid():
+                pdf = form.cleaned_data['pdf_file']
+                book = plans.save_book(request.user, form.cleaned_data['title'], pdf, pdf.size)
+                return redirect('reader_view', book_id=book.pk)
             else:
-                error_msgs = []
-                for field, errors in form.errors.items():
-                    for err in errors:
-                        error_msgs.append(f"{field}: {err}")
-                error = "Upload failed: " + " | ".join(error_msgs)
-                ErrorLog.objects.create(action="Dashboard Form Invalid", error_message=error, user_info=request.user.username)
-        except Exception as e:
-            import traceback
-            tb = traceback.format_exc()
-            print("Dashboard Upload Exception:", tb)
-            ErrorLog.objects.create(action="Dashboard Exception", error_message=tb, user_info=request.user.username)
-            if not error:
-                error = f"Upload error: {str(e)}" if settings.DEBUG else "An unexpected error occurred during upload. Please ensure the PDF is valid."
+                error = ' '.join(str(item) for errors in form.errors.values() for item in errors)
+        except plans.LimitReached as exc:
+            error = str(exc)
+        except Exception:
+            error = 'Upload failed. Check the PDF and try again.'
     else:
         form = BookForm()
-        
+
     books = Book.objects.filter(user=request.user).annotate(pages_translated=Count('translations')).order_by('-uploaded_at')
     
     total_books = books.count()
@@ -171,6 +179,7 @@ def dashboard(request):
         'reading_streak': streak,
     }
     
+    context.update(plans.overview(request.user))
     return render(request, 'reader/dashboard.html', context)
 
 
@@ -321,6 +330,8 @@ def reader_view(request, book_id):
         'book': book,
         'bookmarks_json': json.dumps(bookmarks),
         'current_page': progress.current_page if progress else 1,
+        'new_hinglish_book': (plans.membership(request.user)[0].books is not None
+                              and not plans.month_usage(request.user).filter(book_id=book.pk).exists()),
     })
 
 
@@ -340,40 +351,93 @@ def book_pdf(request, book_id):
 
 
 @login_required(login_url='/')
+@require_POST
 def upload_authorize(request):
-    """Return the owner ID used to scope a direct private Blob upload."""
-    if request.method != 'GET' or not settings.IS_VERCEL:
-        return JsonResponse({'error': 'Unavailable'}, status=404)
-    return JsonResponse({'user_id': request.user.pk}, headers={'Cache-Control': 'no-store'})
+    """Reserve space for this private PDF before issuing a short-lived upload URL."""
+    from datetime import timedelta
+    from uuid import uuid4
+    if not settings.IS_VERCEL:
+        raise Http404
+    try:
+        data = json.loads(request.body)
+        title = data['title'].strip()
+        size = data['size']
+        if (not title or len(title) > 255 or type(size) is not int or not 0 < size <= plans.MAX_PDF
+                or data.get('privacy_ack') is not True):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return JsonResponse({'error': 'Check your title, PDF size and consent.'}, status=400)
+
+    user = request.user
+    with transaction.atomic():
+        plans.lock_user(user)
+        existing = Book.objects.filter(user=user, title__iexact=title).first()
+        if existing:
+            return JsonResponse({'book_url': reverse('reader_view', args=[existing.pk])})
+        now = timezone.now()
+        pending = PendingUpload.objects.filter(user=user)
+        from vercel.blob.sync import delete_blob, BlobNotFoundError
+        for expired in pending.filter(expires_at__lt=now)[:10]:
+            if not Book.objects.filter(pdf_file=expired.pathname).exists():
+                try:
+                    delete_blob(expired.pathname)
+                except BlobNotFoundError:
+                    pass
+            expired.delete()
+        active = pending.filter(expires_at__gte=now)
+        upload = active.filter(title=title, size_bytes=size).first()
+        reserved = active.aggregate(total=models.Sum('size_bytes'))['total'] or 0
+        try:
+            plans.check_storage(user, reserved + (0 if upload else size), per_file=False)
+        except plans.LimitReached as exc:
+            detail = ' Another upload is pending. Retry the same PDF or wait 15 minutes.' if reserved else ''
+            return JsonResponse({'error': str(exc) + detail}, status=409)
+        if not upload:
+            upload = pending.create(user=user, title=title, size_bytes=size,
+                                    pathname=f'books/{user.pk}/{uuid4().hex}.pdf',
+                                    expires_at=now + timedelta(minutes=15))
+        return JsonResponse({'pathname': upload.pathname, 'size': size,
+                             'expires': int(upload.expires_at.timestamp() * 1000)})
 
 
 @login_required(login_url='/')
+@require_POST
 def upload_complete(request):
-    """Attach a verified private Blob PDF to the signed-in user's library."""
-    if request.method != 'POST' or not settings.IS_VERCEL:
-        return JsonResponse({'error': 'Invalid request'}, status=405)
+    """Only attach a verified file matching this user's outstanding reservation."""
+    if not settings.IS_VERCEL:
+        raise Http404
     try:
-        data = json.loads(request.body)
-        title = str(data.get('title', '')).strip()[:255]
-        pathname = str(data.get('pathname', ''))
-        expected_prefix = f'books/{request.user.pk}/'
-        if not title or not pathname.startswith(expected_prefix) or not pathname.lower().endswith('.pdf'):
-            return JsonResponse({'error': 'Invalid upload details.'}, status=400)
-        from vercel.blob.sync import head_blob
-        blob = head_blob(pathname)
-        if blob.size > 100 * 1024 * 1024 or blob.content_type != 'application/pdf':
-            from vercel.blob.sync import delete_blob
-            delete_blob(pathname)
-            return JsonResponse({'error': 'PDF must be a valid file up to 100 MB.'}, status=400)
-        existing = Book.objects.filter(user=request.user, title__iexact=title).first()
+        path = json.loads(request.body)['pathname']
+        if not isinstance(path, str) or not re.fullmatch(fr'books/{request.user.pk}/[0-9a-f]{{32}}\.pdf', path):
+            raise ValueError
+    except (TypeError, KeyError, ValueError):
+        return JsonResponse({'error': 'Invalid upload.'}, status=400)
+
+    from vercel.blob.sync import head_blob, stream_blob, delete_blob, BlobError
+    with transaction.atomic():
+        plans.lock_user(request.user)
+        existing = Book.objects.filter(user=request.user, pdf_file=path).first()
         if existing:
-            from vercel.blob.sync import delete_blob
-            delete_blob(pathname)
-            return JsonResponse({'book_url': reverse('reader_view', args=[existing.pk]), 'existing': True})
-        book = Book.objects.create(user=request.user, title=title, pdf_file=pathname)
+            return JsonResponse({'book_url': reverse('reader_view', args=[existing.pk])})
+        upload = get_object_or_404(PendingUpload, user=request.user, pathname=path)
+        try:
+            blob = head_blob(path)
+            with stream_blob(path, access='private') as stream:
+                header = next(iter(stream), b'')[:1024]
+            if (blob.size != upload.size_bytes or blob.content_type != 'application/pdf'
+                    or b'%PDF-' not in header):
+                raise plans.LimitReached('Choose a valid PDF and try again.')
+            book = plans.save_book(request.user, upload.title, path, blob.size)
+        except BlobError:
+            return JsonResponse({'error': 'Unable to read this PDF. Retry the upload.'}, status=503)
+        except plans.LimitReached as exc:
+            delete_blob(path)
+            upload.delete()
+            return JsonResponse({'error': str(exc)}, status=409)
+        if book.pdf_file.name != path:
+            delete_blob(path)
+        upload.delete()
         return JsonResponse({'book_url': reverse('reader_view', args=[book.pk])})
-    except (ValueError, TypeError, json.JSONDecodeError):
-        return JsonResponse({'error': 'Invalid upload details.'}, status=400)
 
 
 @login_required(login_url='/')
@@ -808,6 +872,7 @@ def translate_page(request):
                 # Use conversational Hindi by default for 'hindi' mode
                 translated_text = _translate_conversational_hindi(english_text)
             elif language == 'hinglish':
+                plans.check_hinglish(request.user, book.pk)
                 translated_text = _translate_to_hinglish(english_text)
             elif language == 'english':
                 translated_text = _translate_chunks_english(english_text)
@@ -818,17 +883,19 @@ def translate_page(request):
             from .summarizer import get_english_summary
             summary_text = get_english_summary(english_text)
 
-            TranslationCache.objects.update_or_create(
-                book=book,
-                page_number=page_number,
-                language=language,
-                defaults={
-                    'english_text': english_text,
-                    'hindi_text': translated_text,
-                    'summary_text': summary_text,
-                    'engine_version': 2 if language == 'hinglish' else 1,
-                }
-            )
+            with transaction.atomic():
+                if language == 'hinglish':
+                    if not translated_text.strip():
+                        raise ValueError('Empty translation')
+                    plans.check_hinglish(request.user, book.pk, record=True)
+                TranslationCache.objects.update_or_create(
+                    book=book, page_number=page_number, language=language,
+                    defaults={
+                        'english_text': english_text, 'hindi_text': translated_text,
+                        'summary_text': summary_text,
+                        'engine_version': 2 if language == 'hinglish' else 1,
+                    }
+                )
 
             return JsonResponse({
                 'page_number': page_number,
@@ -837,6 +904,8 @@ def translate_page(request):
                 'language': language
             })
 
+        except plans.LimitReached as exc:
+            return JsonResponse({'error': str(exc), 'limit': 'hinglish'}, status=403)
         except Http404:
             raise
         except Exception:

@@ -1,0 +1,30 @@
+{% load tz %}
+<style>
+    .usage-strip {display:flex;align-items:center;gap:24px 36px;flex-wrap:wrap;text-align:left;margin:28px 0;padding:22px 24px;border:1px solid var(--border-dark);border-radius:16px;color:var(--fg);font-family:var(--ff-body);font-size:14px}
+    .usage-strip .metric {flex:1 1 190px}
+    .usage-strip small {display:block;margin-top:5px;font-size:13px;opacity:.8}
+    .usage-strip strong {font-size:16px}
+    .usage-strip progress {display:block;width:100%;height:8px;margin-top:9px;accent-color:var(--fg)}
+    .usage-strip .usage-link {border-radius:999px;background:var(--fg);color:var(--bg);padding:12px 19px;font-weight:700;text-decoration:none}
+</style>
+<section class="usage-strip" aria-label="Your subscription">
+    <div>
+        <strong>{{ plan.code|title }} plan</strong>
+        {% if pending %}<small>{{ pending.get_plan_display }} awaiting approval</small>
+        {% elif expires %}<small>Until {{ expires|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>{% endif %}
+    </div>
+    <div class="metric">
+        {% if used_mb == None %}Storage temporarily unavailable
+        {% else %}
+        <strong>{{ used_mb|floatformat:"-2" }} MB</strong> {% if plan.limit %}of {{ plan.storage }} storage{% else %}used · Unlimited storage{% endif %}
+        {% if plan.limit %}<progress value="{{ percent }}" max="100" aria-label="Storage used"></progress>
+        {% if percent >= 80 %}<small>Free up space by removing PDFs or choose a larger plan.</small>{% endif %}
+        {% endif %}{% endif %}
+    </div>
+    <div class="metric">
+        <strong>{{ hinglish_count }} / {{ plan.books|default:"Unlimited" }}</strong> Hinglish PDFs
+        <small>Resets {{ reset|date:"j M" }} at midnight IST</small>
+    </div>
+    {% if request.resolver_match.url_name != "plans" %}<a class="usage-link" href="{% url 'plans' %}">View plans →</a>
+    {% elif user.is_superuser %}<a class="usage-link" href="{% url 'admin:reader_planrequest_changelist' %}?status__exact=pending">Review requests →</a>{% endif %}
+</section>

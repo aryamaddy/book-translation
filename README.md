@@ -253,6 +253,34 @@ SECURE_HSTS_SECONDS=31536000
 SECURE_PROXY_SSL_HEADER_ENABLED=True
 ```
 
+## Manually approved memberships
+
+Signed-in readers can view their usage, request a plan or cancel a pending
+request at `/plans/`. There is no payment gateway or automatic billing.
+
+| Plan | Monthly price | Library storage | New Hinglish PDFs per calendar month |
+| --- | ---: | ---: | ---: |
+| Free | ₹0 | 50 MB | 1 |
+| Bronze | ₹49 | 100 MB | 10 |
+| Silver | ₹99 | 500 MB | Unlimited |
+| Gold | ₹199 | 1 GB | Unlimited |
+
+In Django admin, open **Plan requests**, filter by Pending, select the requests,
+choose Approve or Reject in the action menu and select Go. Approval starts
+one month of access. A renewal extends the current expiry by one month.
+An upgrade replaces the previous tier immediately. After expiry, readers keep
+their files and return to Free. Superusers have unrestricted plan access.
+
+The first successful new Hinglish translation per book counts once each
+calendar month in India. Saved pages are readable without using a new slot.
+Deleting a PDF releases storage but keeps its usage count until the reset.
+Each file is limited to 100 MB and the remaining library capacity. Direct
+uploads reserve space for 15 minutes. The signing endpoint uses the production
+origin in `api/blob-upload.js` and the connected private Blob store's OIDC
+credentials. Update the trusted origin if the production domain changes.
+
+Run `python manage.py migrate` before rolling out the updated application.
+
 ## API overview
 
 All reader APIs are authenticated unless noted otherwise. Requests that change

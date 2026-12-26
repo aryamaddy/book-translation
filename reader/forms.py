@@ -1,6 +1,6 @@
 import filetype
 from django import forms
-from django.conf import settings
+from .plans import MAX_PDF
 from .models import Book
 from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
@@ -13,8 +13,7 @@ class BookForm(forms.ModelForm):
     def clean_pdf_file(self):
         file = self.cleaned_data.get('pdf_file', False)
         if file:
-            max_size = 100 * 1024 * 1024 if settings.IS_VERCEL else 50 * 1024 * 1024
-            if file.size > max_size:
+            if file.size > MAX_PDF:
                 raise ValidationError("PDF is too large. This site accepts PDFs up to 100 MB.")
                 
             # Read first 2048 bytes for magic validation

@@ -10,10 +10,57 @@ class Book(models.Model):
         validators=[FileExtensionValidator(allowed_extensions=['pdf'])]
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    size_bytes = models.PositiveBigIntegerField(null=True, editable=False)
     cover_color = models.IntegerField(default=0, help_text="Index for gradient color theme (0-7)")
 
     def __str__(self):
         return self.title
+
+class PendingUpload(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    pathname = models.CharField(max_length=100, unique=True)
+    title = models.CharField(max_length=255)
+    size_bytes = models.PositiveBigIntegerField()
+    expires_at = models.DateTimeField()
+
+
+class PlanRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='plan_requests')
+    plan = models.CharField(max_length=10, choices=[('bronze', 'Bronze'), ('silver', 'Silver'), ('gold', 'Gold')])
+    price_inr = models.PositiveIntegerField()
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True)
+    reviewed_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name='+')
+    expires_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ['-requested_at']
+        constraints = [
+            models.UniqueConstraint(fields=['user'], condition=models.Q(status='pending'), name='one_pending_plan_request')
+        ]
+
+    def __str__(self):
+        return f'{self.user} / {self.get_plan_display()} / {self.get_status_display()}'
+
+
+class HinglishUsage(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    month = models.DateField()
+    # A deleted book still consumed a translation this month. Keep only its ID.
+    book_id = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'month', 'book_id'], name='one_hinglish_pdf_per_month')
+        ]
+
 
 class TranslationCache(models.Model):
     LANGUAGE_CHOICES = [

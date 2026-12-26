@@ -1,41 +1,41 @@
-const { handleUpload } = require('@vercel/blob/client');
+const { issueSignedToken, presignUrl } = require('@vercel/blob');
 
 module.exports = async function blobUpload(request, response) {
-  if (request.method !== 'POST') {
-    response.setHeader('Allow', 'POST');
-    return response.status(405).json({ error: 'Method not allowed' });
-  }
-  const cookie = request.headers.cookie || '';
-  const host = request.headers.host;
-  if (!host || !/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) {
-    return response.status(400).json({ error: 'Invalid host' });
+  response.setHeader('Cache-Control', 'private, no-store');
+  if (request.method !== 'POST') return response.status(405).end();
+  // Never forward session cookies to an origin supplied by the request.
+  const origin = 'https://book-translation-sand.vercel.app';
+  if (request.headers.origin !== origin || !request.headers['x-csrftoken']) {
+    return response.status(403).json({ error: 'Refresh the dashboard before uploading.' });
   }
   try {
-    const authResponse = await fetch(`https://${host}/api/upload-authorize/`, {
-      headers: { cookie },
+    const auth = await fetch(origin + '/api/upload-authorize/', {
+      method: 'POST',
+      headers: {
+        cookie: request.headers.cookie || '',
+        'content-type': 'application/json',
+        'x-csrftoken': request.headers['x-csrftoken'],
+        origin,
+      },
+      body: typeof request.body === 'string' ? request.body : JSON.stringify(request.body),
       redirect: 'manual',
     });
-    if (!authResponse.ok) return response.status(401).json({ error: 'Sign in again before uploading.' });
-    const { user_id: userId } = await authResponse.json();
-    const body = typeof request.body === 'string' ? JSON.parse(request.body) : request.body;
-    const result = await handleUpload({
-      body,
-      request,
-      onBeforeGenerateToken: async (pathname) => {
-        if (typeof pathname !== 'string' || !pathname.startsWith(`books/${userId}/`) || !pathname.toLowerCase().endsWith('.pdf')) {
-          throw new Error('Upload path is not allowed.');
-        }
-        return {
-          allowedContentTypes: ['application/pdf'],
-          maximumSizeInBytes: 100 * 1024 * 1024,
-          addRandomSuffix: true,
-          tokenPayload: JSON.stringify({ userId }),
-        };
-      },
+    if (!auth.headers.get('content-type')?.includes('application/json')) {
+      return response.status(401).json({ error: 'Please sign in again before uploading.' });
+    }
+    const reservation = await auth.json();
+    if (!auth.ok || reservation.book_url) return response.status(auth.status).json(reservation);
+    const { pathname, size, expires } = reservation;
+    const constraints = {
+      pathname, maximumSizeInBytes: size, allowedContentTypes: ['application/pdf'],
+      validUntil: expires,
+    };
+    const token = await issueSignedToken({ ...constraints, operations: ['put'] });
+    const { presignedUrl } = await presignUrl(token, {
+      ...constraints, operation: 'put', access: 'private', allowOverwrite: false,
     });
-    return response.status(200).json(result);
-  } catch (error) {
-    console.error('Blob upload token request failed:', error.message);
-    return response.status(400).json({ error: 'Could not authorize this upload.' });
+    return response.json({ pathname, url: presignedUrl });
+  } catch {
+    return response.status(503).json({ error: 'Upload authorization failed. Please retry.' });
   }
 };

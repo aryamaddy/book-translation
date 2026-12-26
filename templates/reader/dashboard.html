@@ -1182,6 +1182,7 @@
 
         <div class="nav-right">
             <ul class="nav-links">
+                <li><a href="{% url 'plans' %}">Plans</a></li>
                 <li><a href="{% url 'profile_view' %}">Profile</a></li>
                 <li><a href="{% url 'export_account_data' %}">Export my data</a></li>
                 <li><form method="post" action="{% url 'logout_user' %}">{% csrf_token %}<button type="submit">Logout</button></form></li>
@@ -1213,6 +1214,8 @@
                 "Language is the road map of a culture. It tells you where its people come from and where they are going."
             </div>
         </div>
+
+        {% include 'reader/usage.html' %}
 
         <div class="stats-grid anim-stagger anim-d1">
             <div class="stat-card">
@@ -1278,7 +1281,7 @@
                 <form method="post" enctype="multipart/form-data" class="upload-form" style="margin-top: 16px;" id="uploadForm">
                     {% csrf_token %}
                     <div style="margin-bottom: 16px; text-align: left;">
-                        <input type="text" name="title" id="id_title" required placeholder="Book Title" style="width: 100%; padding: 14px 16px; border: 1px solid rgba(30,30,30,0.15); background: transparent; font-family: var(--ff-body); font-size: 15px; color: var(--fg); border-radius: 8px; outline: none;">
+                        <input type="text" name="title" id="id_title" maxlength="255" required placeholder="Book Title" style="width: 100%; padding: 14px 16px; border: 1px solid rgba(30,30,30,0.15); background: transparent; font-family: var(--ff-body); font-size: 15px; color: var(--fg); border-radius: 8px; outline: none;">
                     </div>
                     <div style="margin-bottom: 16px; text-align: left;">
                         <input type="file" name="pdf_file" id="id_pdf_file" accept=".pdf" required style="width: 100%; font-family: var(--ff-body); font-size: 14px; color: var(--gray-1); cursor: pointer;">
@@ -1290,6 +1293,7 @@
                     <button type="submit" class="btn-pill btn-pill-filled" style="width: 100%; margin-top: 12px; padding: 16px;">
                         Upload &amp; Read
                     </button>
+                    <p role="status" id="uploadStatus" style="font-size:14px;margin-top:10px">Up to {{ available|filesizeformat }} per PDF with your current storage.</p>
                 </form>
             </div>
         </div>
@@ -1687,30 +1691,7 @@
             }
         });
 
-        // ─── Language Toggle ─────────────────────────────
-        const btnHindi = document.getElementById('btnHindi');
-        const btnHinglish = document.getElementById('btnHinglish');
-
-        function setLang(lang) {
-            if (lang === 'hindi') {
-                btnHindi.classList.add('active');
-                btnHinglish.classList.remove('active');
-            } else {
-                btnHinglish.classList.add('active');
-                btnHindi.classList.remove('active');
-            }
-            // Persist choice via localStorage for the reader page to pick up
-            localStorage.setItem('anuvad_lang', lang);
-        }
-
-        btnHindi.addEventListener('click', () => setLang('hindi'));
-        btnHinglish.addEventListener('click', () => setLang('hinglish'));
-
-        // Restore preference on load
-        const savedLang = localStorage.getItem('anuvad_lang');
-        if (savedLang) setLang(savedLang);
-
-        // ─── Scroll Reveal (IntersectionObserver) ────────
+        // Reveal dashboard cards as they enter the viewport.
         const revealElements = document.querySelectorAll('.reveal');
         const revealObserver = new IntersectionObserver((entries) => {
             entries.forEach((entry, i) => {
@@ -1845,51 +1826,73 @@
             updateAudioToggleBtn();
         });
 
-        // ─── Drag and Drop Upload ────────────────────────
+    </script>
+    <script>
+        // Keep upload handling independent of the audio controls.
         const uploadZone = document.getElementById('upload-section');
         const fileInput = document.getElementById('id_pdf_file');
         const titleInput = document.getElementById('id_title');
         const uploadForm = document.getElementById('uploadForm');
 
-        // Send production PDFs directly to private Blob, bypassing the function body limit.
-        if (uploadForm && fileInput && {{ vercel_direct_upload|yesno:"true,false" }}) {
-            uploadForm.addEventListener('submit', event => {
-                const file = fileInput.files && fileInput.files[0];
-                if (!file) return;
-                event.preventDefault();
-                if (file.size > 100 * 1024 * 1024) return alert('PDF is too large. Please choose a PDF that is 100 MB or less.');
-                const submit = uploadForm.querySelector('button[type="submit"]');
-                const original = submit.textContent;
-                submit.disabled = true;
-                submit.textContent = 'Uploading…';
-                (async () => {
-                    try {
-                        const { upload } = await import('https://esm.sh/@vercel/blob@2.3.0/client');
-                        const authorization = await fetch('/api/upload-authorize/', { credentials: 'same-origin', cache: 'no-store' });
-                        if (!authorization.ok) throw new Error('Please sign in again before uploading.');
-                        const { user_id: userId } = await authorization.json();
-                        const blob = await upload(`books/${userId}/${crypto.randomUUID()}.pdf`, file, {
-                            access: 'private', handleUploadUrl: '/api/blob-upload',
-                            contentType: 'application/pdf',
-                            onUploadProgress: ({ percentage }) => { submit.textContent = `Uploading ${Math.round(percentage)}%`; },
-                        });
-                        const complete = await fetch('/api/upload-complete/', {
-                            method: 'POST', credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': uploadForm.querySelector('input[name="csrfmiddlewaretoken"]').value },
-                            body: JSON.stringify({ title: titleInput.value.trim(), pathname: blob.pathname }),
-                        });
-                        const result = await complete.json();
-                        if (!complete.ok) throw new Error(result.error || 'Could not save this PDF.');
-                        window.location.assign(result.book_url);
-                    } catch (error) {
-                        alert(error.message || 'Upload failed. Please try again.');
-                        submit.disabled = false;
-                        submit.textContent = original;
-                    }
-                })();
+        const uploadStatus = document.getElementById('uploadStatus');
+        const directUpload = {{ vercel_direct_upload|yesno:"true,false" }};
+        const available = {{ available }};
+        async function postUpload(url, payload) {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': uploadForm.elements.csrfmiddlewaretoken.value},
+                body: JSON.stringify(payload),
             });
+            if (!response.headers.get('content-type')?.includes('application/json')) {
+                throw new Error('Refresh the dashboard and sign in again.');
+            }
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Please try again.');
+            return data;
         }
-        
+
+        uploadForm.addEventListener('submit', async event => {
+            const file = fileInput.files[0];
+            if (!file || file.size > available || !file.size) {
+                event.preventDefault();
+                uploadStatus.textContent = 'Choose a non-empty PDF within your available storage (100 MB max per file).';
+                return;
+            }
+            if (!directUpload) return;
+            event.preventDefault();
+            const submit = uploadForm.querySelector('button[type="submit"]');
+            if (submit.disabled) return;
+            submit.disabled = true;
+            uploadStatus.textContent = 'Checking storage…';
+            try {
+                if (!(await file.slice(0, 1024).text()).includes('%PDF-')) throw new Error('Choose a valid PDF.');
+                const ticket = await postUpload('/api/blob-upload', {
+                    size: file.size, title: titleInput.value.trim(), privacy_ack: uploadForm.elements.privacy_ack.checked,
+                });
+                if (ticket.book_url) return window.location.assign(ticket.book_url);
+                await new Promise((resolve, reject) => {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('PUT', ticket.url);
+                    xhr.setRequestHeader('Content-Type', 'application/pdf');
+                    xhr.upload.onprogress = e => {
+                        if (e.lengthComputable) uploadStatus.textContent = 'Uploading ' + Math.round(e.loaded / e.total * 100) + '%';
+                    };
+                    xhr.onerror = xhr.onabort = () => reject(new Error('Connection lost. Please retry.'));
+                    xhr.onload = () => {
+                        if (xhr.status >= 200 && xhr.status < 300 || xhr.status === 409) resolve();
+                        else reject(new Error('Upload failed. Please retry.'));
+                    };
+                    xhr.send(file);
+                });
+                uploadStatus.textContent = 'Saving to your library…';
+                const result = await postUpload('/api/upload-complete/', {pathname:ticket.pathname});
+                window.location.assign(result.book_url);
+            } catch (error) {
+                uploadStatus.textContent = error.message;
+                submit.disabled = false;
+            }
+        });
+
         if (uploadZone && fileInput) {
             // Auto-fill title when a file is selected manually
             fileInput.addEventListener('change', () => {

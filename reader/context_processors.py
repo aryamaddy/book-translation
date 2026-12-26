@@ -11,7 +11,6 @@ def auth_status(request):
     # Google permits plain HTTP on localhost but rejects a numeric login URI.
     use_localhost = settings.DEBUG and request.get_host() == '127.0.0.1:8000' and not request.is_secure()
     return {
-        'vercel_direct_upload': settings.IS_VERCEL,
         'google_auth_enabled': True,
         'vercel_direct_upload': settings.IS_VERCEL,
         'google_client_id': app['client_id'],

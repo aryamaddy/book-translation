@@ -1,0 +1,97 @@
+{% load tz %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Membership plans · Anuvad</title>
+    <link href="https://api.fontshare.com/v2/css?f[]=clash-display@700&f[]=satoshi@500,700&display=swap" rel="stylesheet">
+    <style>
+        :root {--fg:#181915;--bg:#f6f5f0;--border-dark:#d1d2c9;--ff-body:Satoshi,Arial,sans-serif;--card:#fff;--muted:#5c6058}
+        * {box-sizing:border-box}
+        body {margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 var(--ff-body)}
+        body.dark {--fg:#f0f0ec;--bg:#151612;--card:#20221d;--border-dark:#45493e;--muted:#c3c5bd}
+        main,nav {width:min(1180px,92%);margin:auto}
+        nav,.row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        nav {padding:25px 0;border-bottom:1px solid var(--border-dark)}
+        a {color:inherit;text-underline-offset:4px}
+        nav a {text-decoration:none;font-weight:700}
+        nav a:first-child,h1 {font:700 26px/1 'Clash Display',Arial,sans-serif;letter-spacing:-.04em}
+        h1 {font-size:clamp(40px,6vw,72px);margin:46px 0 12px}
+        p {color:var(--muted);margin:6px 0}
+        .grid {display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:28px 0}
+        article {border-radius:20px;border:1px solid var(--border-dark);background:var(--card);padding:24px;display:flex;flex-direction:column}
+        article.active {outline:2px solid var(--fg);outline-offset:-2px}
+        .mark {display:inline-block;width:15px;height:15px;border-radius:50%;background:#839477;margin-right:9px}
+        .bronze {background:#b27043}.silver {background:#96a5b8}.gold {background:#dca31c}
+        h2 {margin:0;font-size:22px}
+        .price {font-size:38px;font-weight:700;letter-spacing:-.055em}
+        article p {margin:24px 0 0}
+        ul {list-style:none;padding:18px 0;margin:15px 0 20px;border-top:1px solid var(--border-dark);font-size:15px}
+        li {padding:6px 0}
+        article form,article .label {margin-top:auto}
+        button,.label {display:block;text-align:center;width:100%;border-radius:50px;padding:13px 10px;font:700 15px var(--ff-body);border:1px solid var(--border-dark)}
+        button {background:var(--fg);color:var(--bg);cursor:pointer;border-color:var(--fg)}
+        button:hover {opacity:.82}
+        .notice {border-radius:14px;background:#e6efca;color:#1b2517;padding:16px 22px;margin:16px 0}
+        .notice button {width:auto;font-size:14px;padding:10px 16px}
+        .info {padding:22px 0;border-top:1px solid var(--border-dark)}
+        .history {padding:12px 0;border-bottom:1px solid var(--border-dark);font-size:15px}
+        main {padding-bottom:55px}
+        @media(max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}}
+        @media(max-width:580px){.grid{grid-template-columns:1fr} article{padding:20px} .usage-strip>div{width:100%}}
+    </style>
+</head>
+<body>
+<script>if(localStorage.getItem('anuvad_theme') === 'dark') document.body.classList.add('dark');</script>
+<nav><a href="{% url 'dashboard' %}">ANUVAD</a><a href="{% url 'dashboard' %}">← Back to library</a></nav>
+<main>
+    <h1>Choose your plan</h1>
+    <p>Choose how many PDFs to keep and how many to translate into Hinglish each month.</p>
+    {% include 'reader/usage.html' %}
+    {% for message in messages %}<div class="notice" role="status">{{ message }}</div>{% endfor %}
+    {% if pending %}
+    <div class="notice row" role="status">
+        <span><strong>{{ pending.get_plan_display }} · ₹{{ pending.price_inr }}</strong> &nbsp; Waiting for admin approval. Your current plan stays active.</span>
+        <form method="post">{% csrf_token %}<input type="hidden" name="request_id" value="{{ pending.pk }}"><button name="action" value="cancel">Cancel request</button></form>
+    </div>
+    {% endif %}
+    <div class="grid">
+        {% for item in options %}
+        <article {% if plan.code == item.code %}class="active"{% endif %}>
+            <h2><span class="mark {{ item.code }}"></span>{{ item.code|title }}</h2>
+            <p><span class="price">₹{{ item.price }}</span> / month</p>
+            <ul>
+                <li><strong>{{ item.storage }}</strong> library storage</li>
+                <li><strong>{{ item.books|default:"Unlimited" }}</strong> Hinglish PDF{{ item.books|pluralize }} / month</li>
+                <li>Hindi &amp; English reading</li>
+                <li>Bookmarks &amp; notes</li>
+            </ul>
+            {% if user.is_superuser %}<span class="label">Admin preview</span>
+            {% elif pending.plan == item.code %}<span class="label">Awaiting approval</span>
+            {% elif plan.code == item.code and not item.price %}<span class="label">Current plan</span>
+            {% elif item.price < plan.price %}<span class="label">Lower tier</span>
+            {% elif pending %}<span class="label">{% if plan.code == item.code %}Current plan{% else %}Request pending{% endif %}</span>
+            {% else %}
+            <form method="post">{% csrf_token %}<button name="plan" value="{{ item.code }}">{% if plan.code == item.code %}Renew{% else %}Request{% endif %} {{ item.code|title }}</button></form>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </div>
+    <section class="info">
+        <h2>How it works</h2>
+        <p>Requests go to the admin for review. No online payment or automatic renewal. An upgrade starts on approval and lasts one month. Renewing the same plan adds a month to its expiry.</p>
+        <p>All PDFs share your storage, with a maximum of 100 MB per file. If your plan expires, you return to Free. Your books stay available. To upload again, stay within the new limit.</p>
+        <p>Only the first new Hinglish translation of each PDF counts each month. Reading saved pages is free. Deleting a book frees storage but does not reset your monthly count.</p>
+    </section>
+    {% if history %}
+    <section class="info"><h2>Recent requests</h2>
+        {% for entry in history %}
+        <div class="row history"><span>{{ entry.requested_at|timezone:"Asia/Kolkata"|date:"j M Y" }}</span>
+        <strong>{{ entry.get_plan_display }} · ₹{{ entry.price_inr }}</strong><span>{{ entry.get_status_display }}</span></div>
+        {% endfor %}
+    </section>
+    {% endif %}
+</main>
+</body>
+</html>

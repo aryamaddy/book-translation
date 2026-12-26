@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "@vercel/blob": "^2.3.0",
+    "@vercel/blob": "2.9.0",
     "@neon/config": "^1.7.3",
     "@neon/env": "^1.4.4"
   }
