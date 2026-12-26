@@ -1849,6 +1849,19 @@
         const uploadZone = document.getElementById('upload-section');
         const fileInput = document.getElementById('id_pdf_file');
         const titleInput = document.getElementById('id_title');
+        const uploadForm = document.getElementById('uploadForm');
+
+        // Vercel Functions reject request bodies above 4.5 MB before Django
+        // can return a helpful validation error. Keep PDFs below that limit.
+        if (uploadForm && fileInput) {
+            uploadForm.addEventListener('submit', event => {
+                const file = fileInput.files && fileInput.files[0];
+                if (file && file.size > 4 * 1024 * 1024) {
+                    event.preventDefault();
+                    alert('PDF is too large for the live site. Please compress it to 4 MB or less, then try again.');
+                }
+            });
+        }
         
         if (uploadZone && fileInput) {
             // Auto-fill title when a file is selected manually
