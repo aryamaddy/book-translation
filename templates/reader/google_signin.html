@@ -1,0 +1,16 @@
+{% if google_use_oauth %}
+<form action="{% url 'google_login' %}" method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn-google">Continue with Google</button>
+</form>
+{% elif google_use_localhost %}
+<a class="btn-google" href="http://localhost:8000/?auth=login">Continue with Google on localhost</a>
+{% else %}
+<div id="g_id_onload"
+     data-client_id="{{ google_client_id }}"
+     data-login_uri="{{ google_login_uri }}"
+     data-auto_prompt="false"></div>
+<div class="g_id_signin" data-type="standard" data-size="large"
+     data-text="continue_with" data-theme="outline" style="display:flex;justify-content:center"></div>
+<script async defer src="https://accounts.google.com/gsi/client"></script>
+{% endif %}

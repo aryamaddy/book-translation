@@ -176,19 +176,16 @@ GROQ_API_KEY=gsk_your_key_here
 available only when `DEBUG=True` is explicitly set. Production must provide a
 real `SECRET_KEY`.
 
-Google sign-in is wired through django-allauth. To enable it on Vercel, add
-`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to the Vercel Production
-environment, then redeploy. In Google Cloud OAuth credentials, set the
-production origin to `https://anuvad-alpha.vercel.app` and add this authorized
-redirect URI:
+For Google sign-in, set `GOOGLE_CLIENT_ID` to a Google web client ID and
+redeploy. Register each login origin in Google Cloud, including the scheme
+and port (for example `http://localhost:8000` or the HTTPS production domain).
+Add each origin followed by `/accounts/google/login/token/` as an authorized
+redirect URI. Google Identity Services posts to django-allauth for CSRF
+and ID token verification. The button does not request access to Drive.
 
-```text
-https://anuvad-alpha.vercel.app/accounts/google/login/callback/
-```
-
-For local testing, add `http://127.0.0.1:8000` as an authorized origin and
-`http://127.0.0.1:8000/accounts/google/login/callback/` as an authorized
-redirect URI. The app requests only the profile and email scopes.
+If you also configure `GOOGLE_CLIENT_SECRET`, the button uses the OAuth
+code flow instead. Register `/accounts/google/login/callback/` on each origin
+for that flow. Keep secrets out of source control.
 
 ### 5. Prepare the database
 

@@ -1,10 +1,15 @@
-{% extends "reader/dashboard.html" %}
-{% block content %}
-<div style="padding: 50px; text-align: center;">
-    <h1>Login Failed</h1>
-    <p>There was an error logging in.</p>
-    <p><strong>Auth Error Variable:</strong> {{ auth_error }}</p>
-    <p><strong>Auth Exception:</strong> {{ auth_error.exception }}</p>
-    <p><strong>Auth Error Code:</strong> {{ auth_error.code }}</p>
-</div>
-{% endblock %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign-in failed | Anuvad AI</title>
+</head>
+<body>
+    <main style="max-width:32rem;margin:12vh auto;padding:1rem;font-family:system-ui">
+        <h1>Google sign-in failed</h1>
+        <p>Try again or use your Anuvad username and password.</p>
+        <a href="/?auth=login">Return to sign-in</a>
+    </main>
+</body>
+</html>

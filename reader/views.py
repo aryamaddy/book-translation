@@ -1193,12 +1193,14 @@ def safe_google_login(request):
     page, and returns a clean, friendly message directing the user to use
     Username & Password registration/login.
     """
-    google_client_id = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
-    if not google_client_id:
+    app = settings.SOCIALACCOUNT_PROVIDERS['google']['APP']
+    if not app['client_id']:
         return render(request, 'reader/landing.html', {
             'auth_error': 'Google Sign-In is not configured yet (Missing GOOGLE_CLIENT_ID). Please register or log in using Username & Password below.',
             'auth_action': 'login'
         })
+    if not app['secret']:
+        return redirect('/?auth=login')
     from allauth.socialaccount.providers.google.views import oauth2_login
     return oauth2_login(request)
 
