@@ -2,6 +2,10 @@
   "version": 2,
   "builds": [
     {
+      "src": "api/blob-upload.js",
+      "use": "@vercel/node"
+    },
+    {
       "src": "config/wsgi.py",
       "use": "@vercel/python",
       "config": {
@@ -11,6 +15,10 @@
     }
   ],
   "routes": [
+    {
+      "src": "/api/blob-upload",
+      "dest": "/api/blob-upload.js"
+    },
     {
       "src": "/(.*)",
       "dest": "config/wsgi.py"

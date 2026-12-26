@@ -16,6 +16,8 @@ urlpatterns = [
     path('api/ask-book/', views.ask_book, name='ask_book'),
     path('api/books/<int:book_id>/search/', views.api_search_book, name='api_search_book'),
     path('api/translation-feedback/', views.api_translation_feedback, name='api_translation_feedback'),
+    path('api/upload-authorize/', views.upload_authorize, name='upload_authorize'),
+    path('api/upload-complete/', views.upload_complete, name='upload_complete'),
     path('onboarding/', views.onboarding, name='onboarding'),
     path('profile/', views.profile_view, name='profile_view'),
     # New feature APIs

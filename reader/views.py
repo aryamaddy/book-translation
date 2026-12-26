@@ -339,6 +339,43 @@ def book_pdf(request, book_id):
 
 
 @login_required(login_url='/')
+def upload_authorize(request):
+    """Return the owner ID used to scope a direct private Blob upload."""
+    if request.method != 'GET' or not settings.IS_VERCEL:
+        return JsonResponse({'error': 'Unavailable'}, status=404)
+    return JsonResponse({'user_id': request.user.pk}, headers={'Cache-Control': 'no-store'})
+
+
+@login_required(login_url='/')
+def upload_complete(request):
+    """Attach a verified private Blob PDF to the signed-in user's library."""
+    if request.method != 'POST' or not settings.IS_VERCEL:
+        return JsonResponse({'error': 'Invalid request'}, status=405)
+    try:
+        data = json.loads(request.body)
+        title = str(data.get('title', '')).strip()[:255]
+        pathname = str(data.get('pathname', ''))
+        expected_prefix = f'books/{request.user.pk}/'
+        if not title or not pathname.startswith(expected_prefix) or not pathname.lower().endswith('.pdf'):
+            return JsonResponse({'error': 'Invalid upload details.'}, status=400)
+        from vercel.blob.sync import head_blob
+        blob = head_blob(pathname)
+        if blob.size > 100 * 1024 * 1024 or blob.content_type != 'application/pdf':
+            from vercel.blob.sync import delete_blob
+            delete_blob(pathname)
+            return JsonResponse({'error': 'PDF must be a valid file up to 100 MB.'}, status=400)
+        existing = Book.objects.filter(user=request.user, title__iexact=title).first()
+        if existing:
+            from vercel.blob.sync import delete_blob
+            delete_blob(pathname)
+            return JsonResponse({'book_url': reverse('reader_view', args=[existing.pk]), 'existing': True})
+        book = Book.objects.create(user=request.user, title=title, pdf_file=pathname)
+        return JsonResponse({'book_url': reverse('reader_view', args=[book.pk])})
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return JsonResponse({'error': 'Invalid upload details.'}, status=400)
+
+
+@login_required(login_url='/')
 def export_account_data(request):
     """Download a portable JSON copy of a user's reading data."""
     user = request.user

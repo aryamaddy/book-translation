@@ -13,9 +13,9 @@ class BookForm(forms.ModelForm):
     def clean_pdf_file(self):
         file = self.cleaned_data.get('pdf_file', False)
         if file:
-            max_size = 4 * 1024 * 1024 if settings.IS_VERCEL else 50 * 1024 * 1024
+            max_size = 100 * 1024 * 1024 if settings.IS_VERCEL else 50 * 1024 * 1024
             if file.size > max_size:
-                raise ValidationError("PDF is too large. Vercel currently accepts PDFs up to 4 MB. Please compress the PDF and try again.")
+                raise ValidationError("PDF is too large. This site accepts PDFs up to 100 MB.")
                 
             # Read first 2048 bytes for magic validation
             file_header = file.read(2048)

@@ -1851,15 +1851,42 @@
         const titleInput = document.getElementById('id_title');
         const uploadForm = document.getElementById('uploadForm');
 
-        // Vercel Functions reject request bodies above 4.5 MB before Django
-        // can return a helpful validation error. Keep PDFs below that limit.
-        if (uploadForm && fileInput) {
+        // Send production PDFs directly to private Blob, bypassing the function body limit.
+        if (uploadForm && fileInput && {{ vercel_direct_upload|yesno:"true,false" }}) {
             uploadForm.addEventListener('submit', event => {
                 const file = fileInput.files && fileInput.files[0];
-                if (file && file.size > 4 * 1024 * 1024) {
-                    event.preventDefault();
-                    alert('PDF is too large for the live site. Please compress it to 4 MB or less, then try again.');
-                }
+                if (!file) return;
+                event.preventDefault();
+                if (file.size > 100 * 1024 * 1024) return alert('PDF is too large. Please choose a PDF that is 100 MB or less.');
+                const submit = uploadForm.querySelector('button[type="submit"]');
+                const original = submit.textContent;
+                submit.disabled = true;
+                submit.textContent = 'Uploading…';
+                (async () => {
+                    try {
+                        const { upload } = await import('https://esm.sh/@vercel/blob@2.3.0/client');
+                        const authorization = await fetch('/api/upload-authorize/', { credentials: 'same-origin', cache: 'no-store' });
+                        if (!authorization.ok) throw new Error('Please sign in again before uploading.');
+                        const { user_id: userId } = await authorization.json();
+                        const blob = await upload(`books/${userId}/${crypto.randomUUID()}.pdf`, file, {
+                            access: 'private', handleUploadUrl: '/api/blob-upload',
+                            contentType: 'application/pdf',
+                            onUploadProgress: ({ percentage }) => { submit.textContent = `Uploading ${Math.round(percentage)}%`; },
+                        });
+                        const complete = await fetch('/api/upload-complete/', {
+                            method: 'POST', credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': uploadForm.querySelector('input[name="csrfmiddlewaretoken"]').value },
+                            body: JSON.stringify({ title: titleInput.value.trim(), pathname: blob.pathname }),
+                        });
+                        const result = await complete.json();
+                        if (!complete.ok) throw new Error(result.error || 'Could not save this PDF.');
+                        window.location.assign(result.book_url);
+                    } catch (error) {
+                        alert(error.message || 'Upload failed. Please try again.');
+                        submit.disabled = false;
+                        submit.textContent = original;
+                    }
+                })();
             });
         }
         

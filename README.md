@@ -229,9 +229,12 @@ AWS_STORAGE_BUCKET_NAME=media
 GROQ_API_KEY=gsk_your_key_here
 ```
 
-On Vercel you can connect a **private** Blob store with OIDC instead of
-configuring the five AWS variables. Vercel provides `BLOB_STORE_ID`, which
-selects the private Blob backend even if Neon also sets S3 credentials.
+On Vercel, PDFs up to 100 MB upload directly from the browser to the connected
+private Blob store. The upload-token function checks the Django session first,
+and the app verifies the signed-in user's Blob path before adding the PDF to
+their library. This avoids sending the file through the Vercel function body
+limit. Vercel provides `BLOB_STORE_ID`, which selects the private Blob backend
+even if Neon also sets S3 credentials.
 
 The AWS variables are the standard names used by `django-storages` for an
 S3-compatible provider. Provision the bucket before deploying and configure
