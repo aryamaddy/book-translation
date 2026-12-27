@@ -11,6 +11,19 @@ from .views import _romanized_fallback
 
 
 class HinglishProviderTests(SimpleTestCase):
+    def test_story_and_math_use_separate_instructions(self):
+        prompts = []
+
+        def generate(prompt, payload):
+            prompts.append(prompt)
+            return json.dumps({'0': 'Woh ghar aayi.'})
+
+        translate('She returned at noon.', [generate])
+        translate('Prove that the triangle is right angled.', [generate])
+        self.assertIn('storyteller', prompts[0])
+        self.assertNotIn('polynomial', prompts[0])
+        self.assertIn('polynomial', prompts[1])
+
     def test_only_retry_untranslated_lines_and_restore_notation(self):
         calls = []
 
