@@ -309,6 +309,8 @@ def login_user(request):
         if user is not None:
             UserProfile.objects.get_or_create(user=user)
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+            if user.is_staff:
+                request.session['admin_password_user'] = user.pk
             return redirect(_safe_next_url(request))
         else:
             return render(request, 'reader/landing.html', {'auth_error': 'Invalid username/email or password', 'auth_action': 'login'})

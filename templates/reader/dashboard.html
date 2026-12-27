@@ -1255,6 +1255,9 @@
 
         <div class="nav-right">
             <ul class="nav-links" id="dashboard-links">
+                {% if user.is_staff and perms.reader.change_planrequest %}
+                <li><a href="{% url 'manage_plans' %}">Admin</a></li>
+                {% endif %}
                 <li><a href="{% url 'plans' %}">Plans</a></li>
                 <li><a href="{% url 'profile_view' %}">Profile</a></li>
                 <li><a href="{% url 'export_account_data' %}">Export my data</a></li>

@@ -1,0 +1,238 @@
+{% load tz %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>{% if login_page %}Admin sign in{% else %}Subscriptions{% endif %} · Anuvad</title>
+    <link href="https://api.fontshare.com/v2/css?f[]=clash-display@700&f[]=satoshi@500,700&display=swap" rel="stylesheet">
+    <style>
+        :root {--bg:#f6f5f0;--fg:#191a16;--paper:#fff;--line:#dbdbd2;--muted:#64665e;--gold:#f2c457;--ff-body:Satoshi,Arial,sans-serif}
+        * {box-sizing:border-box}
+        body {margin:0;background:var(--bg);color:var(--fg);font:500 16px/1.45 var(--ff-body)}
+        body.dark {--bg:#151612;--fg:#f6f5ee;--paper:#20221d;--line:#40423b;--muted:#b7bcb0;color-scheme:dark}
+        a {color:inherit;text-underline-offset:4px}
+        a,button,input {touch-action:manipulation}
+        nav,main {width:min(1024px,92%);margin:auto}
+        nav,.row,.actions,.account,.tabs,.search,.pages {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+        nav,.row,.pages {justify-content:space-between}
+        nav {padding:21px 0;border-bottom:1px solid var(--line)}
+        nav a,.tabs a,.pages a {text-decoration:none;font-weight:700}
+        .brand,h1,h2 {font-family:'Clash Display',Arial,sans-serif;font-weight:700;line-height:1.12}
+        h1,h2 {word-spacing:.08em;text-wrap:balance}
+        .brand {font-size:24px}
+        .account {font-size:14px;gap:20px}
+        button,input {border:1px solid var(--line);border-radius:12px;font:inherit;min-height:44px}
+        button {font-size:15px;font-weight:700;padding:10px 20px;background:var(--fg);color:var(--bg);cursor:pointer;border-color:transparent}
+        button:hover,.tabs a:hover,.pages a:hover {opacity:.8}
+        .secondary {background:transparent;color:var(--fg);border-color:var(--line)}
+        .gold {background:var(--gold);color:#221a08}
+        input {width:100%;min-width:0;padding:12px 14px;color:inherit;background:var(--paper)}
+        :focus-visible {outline:3px solid #bd8525;outline-offset:2px}
+        main {padding:clamp(28px,5vw,60px) 0 64px}
+        h1,h2,p {margin:0}
+        h1 {font-size:clamp(34px,6vw,62px);margin:10px 0}
+        h2 {font-size:24px;margin-bottom:8px}
+        p,.muted,small {color:var(--muted)}
+        .eyebrow {font-size:12px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;display:flex;align-items:center;gap:9px}
+        .eyebrow::before {content:"";width:10px;height:10px;background:var(--gold);border-radius:50%}
+        .card {border:1px solid var(--line);background:var(--paper);border-radius:20px}
+        .login {max-width:860px;display:grid;grid-template-columns: .85fr 1.15fr;margin:4vh auto 0;overflow:hidden}
+        .art {background:#f4c863;display:grid;place-items:center;padding:32px}
+        .art svg {width:100%;max-width:290px}
+        .credentials {padding:clamp(24px,4vw,50px)}
+        .credentials h1 {font-size:clamp(30px,4vw,44px);margin:12px 0 26px}
+        .credentials label {display:block;font-weight:700;font-size:14px;margin:18px 0 6px}
+        .credentials button {margin-top:24px;width:100%;min-height:50px}
+        .tabs {margin:32px 0 20px;gap:6px;border-bottom:1px solid var(--line)}
+        .tabs a {padding:12px 16px;border-bottom:3px solid transparent;color:var(--muted)}
+        .tabs a[aria-current] {color:var(--fg);border-color:var(--fg)}
+        .count {display:inline-block;border-radius:20px;background:var(--gold);color:#231e0f;padding:1px 7px;font-size:13px;margin-left:3px}
+        .search {margin:18px 0}
+        .search input {flex:1}
+        .note {margin:16px 0;background:#def1e2;color:#18472a;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+        .error {background:#ffe6dd;color:#812f19}
+        .record {padding:20px 22px;margin-bottom:12px;gap:18px}
+        .identity {flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+        .identity strong {font-size:18px}
+        .identity small,.plan small {display:block;font-size:14px;margin-top:3px}
+        .plan {flex:1 1 180px}
+        .plan strong {font-size:15px}
+        .actions {gap:8px}
+        .empty {padding:48px 20px;text-align:center}
+        .empty p {max-width:42ch;margin:auto}
+        .pages {font-size:14px;margin-top:22px}
+        .pages a {padding:10px}
+        dialog {background:var(--paper);color:var(--fg);padding:26px;border-radius:20px;border:1px solid var(--line);width:min(420px,92%);overflow-wrap:anywhere}
+        dialog::backdrop {background:rgba(10,12,8,.55)}
+        dialog h2 {font:700 23px/1.25 var(--ff-body);word-spacing:normal}
+        dialog .actions {margin-top:24px;justify-content:flex-end}
+        @media(max-width:680px) {
+            nav,main {width:calc(100% - 32px)}
+            nav {padding:14px 0;gap:6px}
+            .brand {font-size:20px}
+            .account {font-size:13px;gap:10px}
+            nav button {padding:8px 12px;font-size:13px}
+            .login {grid-template-columns:1fr;margin:0 auto;max-width:440px}
+            .art {padding:12px}
+            .art svg {height:106px}
+            .credentials {padding:22px}
+            .tabs {gap:0;justify-content:space-between;font-size:14px;margin:20px 0 14px}
+            .tabs a {padding:12px 4px}
+            .record {padding:16px;gap:12px;align-items:stretch;flex-direction:column}
+            .identity,.plan {flex:auto}
+            .actions button {flex:1;padding:11px 10px}
+            .search {gap:8px;flex-wrap:nowrap}
+            .search input {padding-inline:10px}
+            .search button {padding-inline:14px}
+            .empty {padding:34px 18px}
+        }
+        @media(max-height:480px) { .art {display:none} .login {grid-template-columns:1fr;max-width:480px;margin:0 auto} }
+    </style>
+</head>
+<body>
+<script>if(localStorage.getItem('anuvad_theme') === 'dark') document.body.classList.add('dark');</script>
+<nav>
+    <a class="brand" href="/">{% include 'reader/brand.html' only %}</a>
+    <div class="account">
+        {% if login_page %}<a href="/">← Back to Anuvad</a>
+        {% else %}
+        <a href="{% url 'dashboard' %}">My library</a>
+        <form method="post" action="{% url 'logout_user' %}">{% csrf_token %}<button class="secondary">Log out</button></form>
+        {% endif %}
+    </div>
+</nav>
+<main>
+{% if login_page %}
+    <section class="card login">
+        <div class="art" aria-hidden="true">
+            <svg viewBox="0 0 300 270" fill="none" stroke="#22251b" stroke-width="4" stroke-linejoin="round">
+                <circle cx="157" cy="104" r="88" fill="#ffdf91" stroke="none"/>
+                <path d="M32 225h242" stroke-linecap="round"/>
+                <path d="M54 185h194v40H54a20 20 0 0 1 0-40Z" fill="#22251b"/>
+                <path d="M92 145h165a20 20 0 0 1 0 40H92Z" fill="#e37647"/>
+                <path d="M75 105h161v40H75a20 20 0 0 1 0-40Z" fill="#faf6e7"/>
+                <path d="M236 116H85m151 16H85M110 145v40m9-40v40"/>
+                <path d="M72 205h80" stroke="#faf6e7" stroke-linecap="round"/>
+                <path d="M179 105v58l14-12 14 12v-58Z" fill="#668374"/>
+                <path d="M132 25q3 40 37 42-34 3-37 36-3-33-37-36 34-2 37-42Z" fill="#fff9ee"/>
+                <path d="M202 37v34m-17-17h34M52 64v22M41 75h22" stroke-linecap="round"/>
+            </svg>
+        </div>
+        <form class="credentials" method="post">
+            {% csrf_token %}
+            <div class="eyebrow">Anuvad admin</div>
+            <h1>Admin sign in</h1>
+            {% if error %}<p role="alert" class="note error">{{ error }}</p>{% endif %}
+            <label for="username">Username</label>
+            <input id="username" name="username" value="{{ request.POST.username }}" required maxlength="150" autocapitalize="none" spellcheck="false" autocomplete="username">
+            <label for="password">Password</label>
+            <input id="password" type="password" name="password" required autocomplete="current-password">
+            <button>Sign in →</button>
+        </form>
+    </section>
+{% else %}
+    <div class="eyebrow">Anuvad admin</div>
+    <h1>Subscriptions</h1>
+    <p>Review plan requests{% if user.is_superuser %}, give Gold access{% endif %} and check past decisions.</p>
+    <div class="tabs">
+        <a href="?tab=pending" {% if tab == 'pending' %}aria-current="page"{% endif %}>Requests <span class="count">{{ pending_count }}</span></a>
+        {% if user.is_superuser %}<a href="?tab=gold" {% if tab == 'gold' %}aria-current="page"{% endif %}>Give Gold</a>{% endif %}
+        <a href="?tab=history" {% if tab == 'history' %}aria-current="page"{% endif %}>History</a>
+    </div>
+    {% for message in messages %}<div class="note {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
+    {% if tab == 'gold' %}<p>Give a reader one free month of Gold with 1 GB of storage and unlimited Hinglish PDFs.</p>{% endif %}
+    <form class="search" method="get" role="search">
+        <input name="tab" type="hidden" value="{{ tab }}">
+        <input name="q" type="search" placeholder="Username or email" aria-label="Username or email" value="{{ query }}" maxlength="150" {% if tab == 'gold' %}required{% endif %}>
+        <button>Search</button>
+    </form>
+    {% if query %}<p style="margin-bottom:16px">{{ page.paginator.count }} result{{ page.paginator.count|pluralize }} · <a href="?tab={{ tab }}">Clear search</a></p>{% endif %}
+    {% for item in page %}
+        <article class="card row record">
+            {% if tab == 'gold' %}
+                <div class="identity"><strong>{{ item.username }}</strong><small>{{ item.email }}</small></div>
+                <div class="plan"><strong>{{ item.current_plan|default:"Free"|title }} plan</strong>
+                    {% if item.expiry %}<small>Until {{ item.expiry|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>{% endif %}
+                </div>
+                {% if item.waiting %}<a href="?tab=pending&amp;q={{ item.username|urlencode }}">Review request →</a>
+                {% elif item.current_plan == 'gold' %}<strong>Gold active</strong>
+                {% else %}
+                    <form method="post" class="actions" data-reader="{{ item.username }}" data-plan="{{ item.current_plan|default:'free' }}">
+                        {% csrf_token %}<input type="hidden" name="target" value="{{ item.pk }}">
+                        <button class="gold" name="action" value="give_gold">Give Gold</button>
+                    </form>
+                {% endif %}
+            {% else %}
+                <div class="identity"><strong>{{ item.user.username }}</strong><small>{{ item.user.email }}</small></div>
+                <div class="plan"><strong>{{ item.get_plan_display }} · {% if item.price_inr %}₹{{ item.price_inr }}{% else %}Complimentary{% endif %}</strong>
+                    <small>{{ item.requested_at|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>
+                </div>
+                {% if tab == 'pending' %}
+                    <form method="post" class="actions" data-reader="{{ item.user.username }}" data-plan="{{ item.get_plan_display }}">
+                        {% csrf_token %}<input type="hidden" name="target" value="{{ item.pk }}">
+                        <button class="secondary" name="action" value="reject">Reject</button>
+                        <button name="action" value="approve">Approve</button>
+                    </form>
+                {% else %}
+                    <div class="plan"><strong>{{ item.get_status_display }}</strong>
+                        {% if item.reviewed_by %}<small>By {{ item.reviewed_by.username }}</small>{% endif %}
+                        {% if item.expires_at %}<small>Until {{ item.expires_at|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>{% endif %}
+                    </div>
+                {% endif %}
+            {% endif %}
+        </article>
+    {% empty %}
+        <section class="card empty">
+            {% if query %}<h2>No matches</h2><p>Check the username or email and try again.</p>
+            {% elif tab == 'gold' %}<h2>Find a reader</h2><p>Search for their registered Anuvad account above.</p>
+            {% elif tab == 'pending' %}<h2>No pending requests</h2><p>New requests will appear here when readers choose a paid plan.</p>
+            {% else %}<h2>No history yet</h2>{% endif %}
+        </section>
+    {% endfor %}
+    {% if page.has_other_pages %}
+        <div class="pages">
+            {% if page.has_previous %}<a href="?tab={{ tab }}&amp;q={{ query|urlencode }}&amp;page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+            <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+            {% if page.has_next %}<a href="?tab={{ tab }}&amp;q={{ query|urlencode }}&amp;page={{ page.next_page_number }}">Next →</a>{% endif %}
+        </div>
+    {% endif %}
+    <dialog aria-labelledby="confirm-title">
+        <h2 id="confirm-title"></h2>
+        <p id="details"></p>
+        <form method="dialog" class="actions">
+            <button class="secondary" value="cancel" autofocus>Cancel</button>
+            <button value="confirm">Confirm</button>
+        </form>
+    </dialog>
+    <script>
+        const dialog = document.querySelector('dialog');
+        for (const form of document.querySelectorAll('form[data-reader]')) {
+            form.addEventListener('submit', event => {
+                if (!dialog.showModal || form.dataset.confirmed) return;
+                event.preventDefault();
+                const button = event.submitter;
+                const {reader, plan} = form.dataset;
+                const gift = button.value === 'give_gold';
+                const approve = button.value === 'approve';
+                document.getElementById('confirm-title').textContent = gift ? 'Give Gold to ' + reader + '?' :
+                    (approve ? 'Approve ' : 'Reject ') + plan + ' for ' + reader + '?';
+                document.getElementById('details').textContent = gift ?
+                    'Gold starts now and lasts one month. No payment is collected.' +
+                    (plan === 'free' ? '' : ' This replaces the current ' + plan + ' plan.') :
+                    (approve ? 'This activates or extends the plan for one month.' : 'The current plan will stay in place.');
+                dialog.returnValue = '';
+                dialog.onclose = () => {
+                    if (dialog.returnValue !== 'confirm') return;
+                    form.dataset.confirmed = 'yes';
+                    form.requestSubmit(button);
+                };
+                dialog.showModal();
+            });
+        }
+    </script>
+{% endif %}
+</main>
+</body>
+</html>

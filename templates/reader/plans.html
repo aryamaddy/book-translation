@@ -88,7 +88,7 @@
     <section class="info"><h2>Recent requests</h2>
         {% for entry in history %}
         <div class="row history"><span>{{ entry.requested_at|timezone:"Asia/Kolkata"|date:"j M Y" }}</span>
-        <strong>{{ entry.get_plan_display }} · ₹{{ entry.price_inr }}</strong><span>{{ entry.get_status_display }}</span></div>
+        <strong>{{ entry.get_plan_display }} · {% if entry.price_inr %}₹{{ entry.price_inr }}{% else %}Complimentary{% endif %}</strong><span>{{ entry.get_status_display }}</span></div>
         {% endfor %}
     </section>
     {% endif %}

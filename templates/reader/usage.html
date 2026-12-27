@@ -26,5 +26,5 @@
         <small>Resets {{ reset|date:"j M" }} at midnight IST</small>
     </div>
     {% if request.resolver_match.url_name != "plans" %}<a class="usage-link" href="{% url 'plans' %}">View plans →</a>
-    {% elif user.is_superuser %}<a class="usage-link" href="{% url 'admin:reader_planrequest_changelist' %}?status__exact=pending">Review requests →</a>{% endif %}
+    {% elif user.is_staff and perms.reader.change_planrequest %}<a class="usage-link" href="{% url 'manage_plans' %}">Review requests →</a>{% endif %}
 </section>

@@ -108,6 +108,24 @@ def review(request_id, reviewer, approve):
     return True
 
 
+@transaction.atomic
+def give_gold(user_id, reviewer):
+    """Give one complimentary month, recording the same history as a plan review."""
+    if not (reviewer.is_active and reviewer.is_staff and reviewer.is_superuser):
+        raise PermissionError
+    user = User.objects.select_for_update().get(pk=user_id, is_active=True, is_superuser=False)
+    current, _ = membership(user)
+    if current.code == 'gold':
+        raise LimitReached('This reader already has Gold.')
+    if user.plan_requests.filter(status='pending').exists():
+        raise LimitReached('Review the pending plan request before giving Gold.')
+    now = timezone.now()
+    return PlanRequest.objects.create(
+        user=user, plan='gold', price_inr=0, status='approved', reviewed_by=reviewer,
+        reviewed_at=now, expires_at=next_month(now.astimezone(IST)),
+    )
+
+
 def storage_used(user):
     books = Book.objects.filter(user=user)
     # Resolve older uploads lazily, once per file. Avoid guessing missing sizes.
