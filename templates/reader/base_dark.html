@@ -88,7 +88,7 @@
     <div class="ambient-bg"></div>
     
     <nav class="app-nav">
-        <a href="{% url 'landing_page' %}" class="nav-logo">ANUVAD.AI</a>
+        <a href="{% url 'landing_page' %}" class="nav-logo">{% include "reader/brand.html" with name="ANUVAD.AI" only %}</a>
         <div class="nav-right">
             <form method="post" action="{% url 'logout_user' %}" style="display:inline">{% csrf_token %}<button type="submit" class="btn-outline">Logout</button></form>
         </div>

@@ -44,7 +44,7 @@
 </head>
 <body>
 <script>if(localStorage.getItem('anuvad_theme') === 'dark') document.body.classList.add('dark');</script>
-<nav><a href="{% url 'dashboard' %}">ANUVAD</a><a href="{% url 'dashboard' %}">← Back to library</a></nav>
+<nav><a href="{% url 'dashboard' %}">{% include "reader/brand.html" only %}</a><a href="{% url 'dashboard' %}">← Back to library</a></nav>
 <main>
     <h1>Choose your plan</h1>
     <p>Choose how many PDFs to keep and how many to translate into Hinglish each month.</p>
