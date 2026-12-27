@@ -713,11 +713,27 @@
             .sc-cache { grid-column: span 3; }
         }
 
-        @media (max-width: 768px) {
+        @media (max-width: 900px) {
+            .site-nav { height: 68px; padding-inline: 16px; gap: 4px; }
+            .nav-right { margin-left: auto; gap: 8px; }
+            .nav-right .btn-pill { padding: 10px 12px; font-size: 13px; }
+            .nav-right #btn-theme { margin-left: 0 !important; }
             .nav-links { display: none; }
+            .nav-links.is-open {
+                display: grid; gap: 0; position: absolute; inset: 100% 0 auto;
+                background: var(--bg); border-bottom: 1px solid var(--border-dark);
+                padding: 8px 16px; max-height: calc(100dvh - 68px); overflow: auto;
+            }
+            .nav-links a, .nav-links button {
+                display: block; width: 100%; padding: 12px 0; text-align: left;
+                background: none; border: 0; font: 700 15px var(--ff-body);
+                color: var(--fg); text-transform: none; letter-spacing: normal;
+            }
             .lang-toggle { display: none; }
             .nav-hamburger { display: block; }
+        }
 
+        @media (max-width: 768px) {
             .features-grid { grid-template-columns: 1fr; gap: 56px; }
 
             .showcase-grid { grid-template-columns: 1fr; }
@@ -1138,7 +1154,9 @@
         }
 
         /* Stats Grid */
-        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: 64px; }
+        .hero > * { max-width: 100%; overflow-wrap: anywhere; }
+        #greetingMsg { font-family: var(--ff-display); font-size: 48px; text-transform: uppercase; margin-bottom: 16px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-bottom: 64px; }
         .stat-card { background: var(--bg); border: 2px solid var(--border-dark); padding: 32px; border-radius: 4px; transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease); }
         body.dark-mode .stat-card { border-color: rgba(255,255,255,0.1); }
         .stat-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 24px 48px rgba(0,0,0,0.06); }
@@ -1146,8 +1164,8 @@
         .stat-label { font-size: 14px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--gray-1); font-weight: 700; }
         
         /* Action Grid */
-        .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 64px; }
-        @media (max-width: 768px) { .action-grid { grid-template-columns: 1fr; } }
+        .action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-bottom: 64px; }
+        #upload-section { scroll-margin-top: 92px; }
         
         .continue-card { background: var(--fg); color: var(--bg); padding: 40px; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.4s var(--ease); }
         body.dark-mode .continue-card { background: #1a1a1a; color: #e0e0e0; border: 1px solid #333; }
@@ -1170,6 +1188,61 @@
         .vocab-en { font-family: var(--ff-display); font-size: 24px; font-weight: 700; margin-bottom: 8px; color: var(--fg); text-transform: uppercase; }
         .vocab-hi { font-size: 18px; color: var(--gray-1); margin-bottom: 12px; }
         .vocab-date { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.5; }
+
+        @media (max-width: 900px) {
+            .hero .usage-strip, .stats-grid, .action-grid { width: 100%; }
+            .hero .usage-strip { gap: 16px; padding: 18px; margin: 20px 0 16px; background: var(--bg); }
+            .ambient-bg { mask-image: linear-gradient(black 45%, transparent); }
+            .stats-grid, .action-grid { gap: 14px; margin-bottom: 24px; }
+            .stat-card, .continue-card, .upload-zone { padding: 20px; border-radius: 14px; }
+            .stat-card { border-width: 1px; }
+            .stat-label { font-size: 12px; letter-spacing: .06em; line-height: 1.4; color: var(--fg); }
+            .stat-value { font-size: clamp(32px, 8vw, 42px); line-height: 1; }
+            .dna-labels { gap: 8px; flex-wrap: wrap; }
+            body:not(.dark-mode) .dna-labels span:first-child { color: #a03650 !important; }
+            body:not(.dark-mode) .dna-labels span:last-child { color: #285e9c !important; }
+            .inspiration-quote { font-size: 17px; padding-left: 14px; margin: 0 auto; }
+            #greetingMsg { font-size: clamp(26px, 7vw, 40px); line-height: 1.1; text-wrap: balance; }
+            .zen-fab { position: static; height: 38px; padding: 0 12px; box-shadow: none; }
+            .zen-timer-card {
+                right: 14px; top: 76px; bottom: auto; padding: 16px; transform-origin: top right;
+                max-width: calc(100% - 28px); max-height: calc(100dvh - 90px - env(safe-area-inset-bottom)); overflow: auto;
+            }
+            .timer-info, .zen-audio-select { min-width: 0; }
+            #deleteModal { max-width: calc(100% - 32px); max-height: 90dvh; overflow: auto; }
+            #deleteModal .btn-pill { padding-inline: 8px; }
+        }
+        @media (max-width: 768px) {
+            .container { padding-inline: 16px; }
+            .action-grid { grid-template-columns: minmax(0, 1fr); }
+            .upload-zone { max-width: none; }
+            .library-title { font-size: 28px; }
+            .library-heading, .card-content > div { flex-wrap: wrap; gap: 12px; }
+            .card-content, #vocabReviewCard { overflow-wrap: anywhere; }
+            .continue-card h3 { font-size: 24px !important; }
+        }
+        @media (max-width: 640px) {
+            .hero .usage-strip { display: grid; grid-template-columns: minmax(0, 1fr); }
+            .hero .usage-link { text-align: center; }
+            .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+            .stat-card { padding: 18px 10px; }
+            .stat-label span { display: block; }
+            .stat-dna { grid-column: 1 / -1; padding: 16px 18px; }
+            .stat-dna .dna-bar-container { margin-top: 4px; }
+            .search-box { width: 100%; }
+            #librarySearch { width: 100% !important; }
+        }
+        @media (max-width: 480px) {
+            .zen-fab { padding: 0 8px; font-size: 12px; min-width: 52px; justify-content: center; }
+            .zen-fab svg { display: none; }
+            .nav-right { gap: 5px; }
+        }
+        @media (max-width: 374px) {
+            .site-nav { padding-inline: 10px; }
+            .nav-logo { font-size: 18px; }
+            .nav-right .btn-pill { padding-inline: 7px; font-size: 12px; }
+            .stat-label { font-size: 11px; letter-spacing: .04em; }
+        }
     </style>
 </head>
 <body>
@@ -1181,7 +1254,7 @@
         <a href="/" class="nav-logo">{% include "reader/brand.html" only %}</a>
 
         <div class="nav-right">
-            <ul class="nav-links">
+            <ul class="nav-links" id="dashboard-links">
                 <li><a href="{% url 'plans' %}">Plans</a></li>
                 <li><a href="{% url 'profile_view' %}">Profile</a></li>
                 <li><a href="{% url 'export_account_data' %}">Export my data</a></li>
@@ -1194,7 +1267,7 @@
             </button>
         </div>
 
-        <button class="nav-hamburger" id="hamburger" aria-label="Menu">
+        <button class="nav-hamburger" id="hamburger" aria-label="Menu" aria-controls="dashboard-links" aria-expanded="false">
             <span></span><span></span><span></span>
         </button>
     </nav>
@@ -1207,9 +1280,9 @@
         <div class="ambient-blob blob-2"></div>
         <div class="ambient-blob blob-3"></div>
     </div>
-    <section class="hero container" style="min-height: auto; padding-top: 140px; padding-bottom: 40px; position: relative;">
+    <section class="hero container" style="min-height: auto; padding-top: clamp(100px, 12vw, 140px); padding-bottom: 40px; position: relative;">
         <div class="anim-stagger">
-            <h1 id="greetingMsg" style="font-family: var(--ff-display); font-size: 48px; text-transform: uppercase; margin-bottom: 16px;">Welcome back, {{ request.user.username }}</h1>
+            <h1 id="greetingMsg">Welcome back, {{ request.user.username }}</h1>
             <div class="inspiration-quote" id="dailyQuote">
                 "Language is the road map of a culture. It tells you where its people come from and where they are going."
             </div>
@@ -1220,13 +1293,13 @@
         <div class="stats-grid anim-stagger anim-d1">
             <div class="stat-card">
                 <div class="stat-value">{{ total_books }}</div>
-                <div class="stat-label">Books in Library</div>
+                <div class="stat-label">Books in <span>Library</span></div>
             </div>
             <div class="stat-card">
                 <div class="stat-value">{{ total_pages_translated }}</div>
-                <div class="stat-label">Pages Translated</div>
+                <div class="stat-label">Pages <span>Translated</span></div>
             </div>
-            <div class="stat-card" style="display:flex; flex-direction:column; justify-content:center;">
+            <div class="stat-card stat-dna" style="display:flex; flex-direction:column; justify-content:center;">
                 <div class="stat-label" style="margin-bottom: 8px; margin-top: 0;">Translation DNA</div>
                 <div class="dna-bar-container">
                     <div class="dna-hindi" style="width: {{ hindi_percent }}%;" title="Hindi: {{ hindi_percent }}%"></div>
@@ -1318,7 +1391,7 @@
          LIBRARY & VOCABULARY
          ═══════════════════════════════════════════════════ -->
     <section class="container library anim-stagger anim-d3">
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--border-dark); padding-bottom: 16px; margin-bottom: 32px;">
+        <div class="library-heading" style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--border-dark); padding-bottom: 16px; margin-bottom: 32px;">
             <h3 class="library-title" style="margin-bottom: 0; border-bottom: none; padding-bottom: 0;">Your Library</h3>
             <div class="search-box">
                 <input type="text" id="librarySearch" placeholder="Search books..." style="padding: 10px 16px; border-radius: 20px; border: 1px solid var(--border-dark); background: transparent; color: var(--fg); font-family: var(--ff-body); width: 240px; outline: none; transition: border-color 0.2s;">
@@ -1454,7 +1527,7 @@
 
 
     <!-- Zen Timer FAB -->
-    <button class="zen-fab" id="btnZenFab">
+    <button class="zen-fab" id="btnZenFab" aria-controls="zenTimerPopup" aria-expanded="false">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"></circle>
             <polyline points="12 6 12 12 16 14"></polyline>
@@ -1501,6 +1574,27 @@
          ═══════════════════════════════════════════════════ -->
     <script>
         
+        const menuButton = document.getElementById('hamburger');
+        const menuLinks = document.getElementById('dashboard-links');
+        function setMenuOpen(open) {
+            menuLinks.classList.toggle('is-open', open);
+            menuButton.setAttribute('aria-expanded', String(open));
+        }
+        menuButton.addEventListener('click', () => {
+            const open = !menuLinks.classList.contains('is-open');
+            setMenuOpen(open);
+            if (open) menuLinks.querySelector('a').focus();
+        });
+        document.addEventListener('click', event => {
+            if (!menuButton.contains(event.target)) setMenuOpen(false);
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && menuLinks.classList.contains('is-open')) {
+                setMenuOpen(false);
+                menuButton.focus();
+            }
+        });
+
         // ─── Dynamic Greeting ────────────────────────────
         const hour = new Date().getHours();
         let greeting = "Good evening";
@@ -1515,11 +1609,30 @@
         const btnZenFab = document.getElementById('btnZenFab');
         const zenTimerPopup = document.getElementById('zenTimerPopup');
         
-        if (btnZenFab && zenTimerPopup) {
-            btnZenFab.addEventListener('click', () => {
-                zenTimerPopup.classList.toggle('show');
-            });
+        const mobileNav = window.matchMedia('(max-width: 900px)');
+        function positionFocusButton() {
+            setMenuOpen(false);
+            const anchor = mobileNav.matches ? document.getElementById('btn-theme') : zenTimerPopup;
+            anchor.before(btnZenFab);
         }
+        positionFocusButton();
+        mobileNav.addEventListener('change', positionFocusButton);
+        function setTimerOpen(open) {
+            zenTimerPopup.classList.toggle('show', open);
+            zenTimerPopup.inert = !open;
+            btnZenFab.setAttribute('aria-expanded', String(open));
+        }
+        setTimerOpen(false);
+        btnZenFab.addEventListener('click', () => setTimerOpen(!zenTimerPopup.classList.contains('show')));
+        document.addEventListener('click', event => {
+            if (!btnZenFab.contains(event.target) && !zenTimerPopup.contains(event.target)) setTimerOpen(false);
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && zenTimerPopup.classList.contains('show')) {
+                setTimerOpen(false);
+                btnZenFab.focus();
+            }
+        });
 
         let timerInterval;
         let totalTime = parseInt(localStorage.getItem('zenTimerTotal')) || 25 * 60;
