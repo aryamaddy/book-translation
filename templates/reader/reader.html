@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Reading: {{ book.title }} — Anuvad.ai</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
@@ -550,101 +550,127 @@
             border-right: none;
         }
 
-        /* ── Top Bar Transition ── */
-        .top-bar {
-            transition: transform 0.3s ease;
+        /* Keep the reader inside the visible viewport, including browser bars and notches. */
+        body {
+            height: 100dvh;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right)
+                     env(safe-area-inset-bottom) env(safe-area-inset-left);
         }
-
-        /* ── Mobile Layout ── */
-        .mobile-bottom-bar {
-            display: none;
+        .reader-split, .left-pane, .right-pane, .pdf-container, .chat-messages {
+            min-height: 0;
+            min-width: 0;
         }
-
-        @media (max-width: 768px) {
-            body {
-                overflow-x: hidden;
-            }
-            .reader-split {
-                display: block;
-                padding-top: env(safe-area-inset-top);
-                padding-bottom: env(safe-area-inset-bottom);
-            }
-
-            .left-pane,
-            .right-pane {
-                width: 100vw;
-                height: 100dvh;
-                border: none;
-            }
-
-            /* Hide inactive pane */
-            .left-pane.mobile-hidden,
-            .right-pane.mobile-hidden {
-                display: none !important;
-            }
-
-            .pdf-container {
-                padding: 12px;
-            }
-            .translation-content {
-                padding: 12px;
-                font-size: 16px;
-            }
-            .right-header {
-                padding: 12px;
-            }
-
-            .back-link span {
-                display: none;
-            }
-            .back-link {
-                width: auto;
-            }
-            .top-right {
-                width: auto;
-            }
-
-            /* Sticky Bottom Bar */
-            .mobile-bottom-bar {
-                display: flex;
-                position: fixed;
-                bottom: 0;
-                left: 0;
-                width: 100%;
-                background: #f2f2f2;
-                border-top: 2px solid #111111;
-                padding-bottom: env(safe-area-inset-bottom);
-                z-index: 9999;
-            }
-            body.dark-mode .mobile-bottom-bar {
-                background: #111111;
-                border-top: 2px solid rgba(255,255,255,0.2);
-            }
-            .mobile-bottom-bar button {
-                flex: 1;
-                padding: 16px 0;
-                font-family: var(--ff-body);
-                font-size: 12px;
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.1em;
-                background: transparent;
-                border: none;
-                border-right: 1px solid var(--border-dark);
-                color: var(--gray-1);
-            }
-            .mobile-bottom-bar button:last-child {
-                border-right: none;
-            }
-            .mobile-bottom-bar button.active {
-                color: var(--fg);
-                background: rgba(0,0,0,0.05);
-            }
-            body.dark-mode .mobile-bottom-bar button.active {
-                background: rgba(255,255,255,0.05);
-            }
+        .reader-split { flex: 1 1 0; }
+        .right-pane, .pdf-container { overscroll-behavior: contain; }
+        .pdf-container { padding: clamp(10px, 2vw, 32px); }
+        .pdf-container canvas { flex: none; }
+        .right-header {
+            padding: 10px clamp(10px, 1.6vw, 28px);
+            gap: 8px;
+            flex-wrap: wrap;
+            border-bottom: 1px solid #8884;
         }
-    
+        .reader-tools, .font-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .font-controls { gap: 0; border: 1px solid var(--border-dark); border-radius: 30px; }
+        .reader-tools { flex-wrap: wrap; }
+        .reader-tools .btn-speak, .font-controls button, .tool-menu summary {
+            min-height: 38px;
+            justify-content: center;
+            white-space: nowrap;
+            font: 700 13px var(--ff-body);
+            text-transform: none;
+            letter-spacing: normal;
+        }
+        .font-controls button { min-width: 38px; padding: 0 8px; }
+        .tool-menu { position: relative; }
+        .tool-menu summary {
+            display: flex; align-items: center; cursor: pointer;
+            padding: 0 12px; border-radius: 24px; border: 1px solid var(--border-dark);
+        }
+        .tool-menu summary::-webkit-details-marker { display: none; }
+        .tool-menu[open] summary { background: var(--fg); color: var(--bg); }
+        .tool-menu:not([open]) .tool-options { display: none; }
+        .tool-options {
+            position: absolute; right: 0; top: calc(100% + 5px);
+            padding: 5px; background: var(--bg); border-radius: 14px;
+            box-shadow: 0 6px 28px #0003; border: 1px solid #8885;
+            max-height: 45dvh; overflow: auto;
+        }
+        .tool-options .btn-speak {
+            justify-content: flex-start; padding: 9px 18px;
+            border: none; border-radius: 8px; text-decoration: none; width: 100%;
+        }
+        .translation-content { padding: 20px clamp(18px, 3vw, 48px) 32px; }
+        .reader-dock { display: none; }
+        .retry-translation { display: block; margin-top: 14px; }
+        .loader-container { padding: 20px; }
+        .lang-toggle button { color: var(--fg); }
+        #btnAskBook { font: 700 13px var(--ff-body); text-transform: none; padding: 8px 14px; }
+        .back-link { color: var(--fg); min-height: 38px; justify-content: center; }
+        .page-info { color: var(--fg); }
+        .page-nav button, .top-right button, .back-link, summary { touch-action: manipulation; }
+        .ask-short, .save-short { display: none; }
+        @media (max-width: 1450px) {
+            .zoom-controls, .zoom-divider { display: none !important; }
+        }
+        @media (max-width: 1180px) {
+            #btnZenToggleHeader, #zenTimerReader { display: none !important; }
+            .right-header-title, .lang-badge { display: none; }
+            .reader-tools { width: 100%; justify-content: space-between; gap: 4px; }
+            .reader-tools .btn-speak { padding: 6px 10px; }
+            .top-bar { height: 54px; padding: 0 9px; gap: 6px; }
+            .back-link { width: 34px; }
+            .back-link svg { width: 22px; height: 22px; }
+            .page-nav, .top-right { gap: 5px; }
+            .page-nav button { min-height: 36px; padding: 4px 9px; }
+            .page-input { height: 36px; font-size: 16px; width: 46px; }
+            .page-info { gap: 2px; font-size: 13px; }
+            .translation-content { padding: 14px 18px 24px; line-height: 1.7; }
+            .right-header { padding: 7px 10px; }
+            .pdf-container { padding: 10px; }
+            .ask-long, .save-long { display: none; }
+            .ask-short, .save-short { display: inline; }
+            #btnAskBook { padding: 0 10px; min-height: 36px; }
+        }
+        @media (max-width: 940px) {
+            .page-nav .nav-label { display: none; }
+            .page-nav button { min-width: 36px; font-size: 17px; padding: 0; }
+            .lang-toggle button { font-size: 12px; text-transform: none; padding: 0 8px; letter-spacing: 0; }
+        }
+        /* One mode selector moves below the page on narrow screens. */
+        @media (max-width: 719px), (max-width: 899px) and (orientation: portrait) {
+            .reader-split:not(.normal-mode) .left-pane { display: none; }
+            .left-pane, .right-pane { width: 100%; border: none; }
+            .reader-dock { display: flex; padding: 6px 10px; border-top: 1px solid #8884; }
+            .reader-dock .lang-toggle { width: 100%; height: 44px; }
+            .reader-dock button { flex: 1; padding: 0 2px; font-size: 14px; }
+            .top-bar { padding: 0 5px; gap: 3px; border-bottom: 1px solid #8884; }
+            .page-nav, .top-right { gap: 4px; }
+            .back-link { width: 28px; }
+            .page-info span:first-of-type { margin: 0 !important; }
+            .page-input { width: 43px; }
+            .translation-content { padding: 16px 19px 30px; }
+        }
+        @media (max-width: 359px) {
+            .top-bar { padding: 0 2px; gap: 1px; }
+            .page-nav, .top-right { gap: 2px; }
+            #btnAskBook { padding: 0 6px; }
+            .page-nav button { min-width: 32px; }
+            .page-info { font-size: 12px; }
+            .page-input { width: 37px; }
+            .reader-dock button { font-size: 13px; }
+        }
+        @media (max-height: 500px) and (orientation: landscape) {
+            .top-bar { height: 46px; }
+            .right-header { padding: 4px 9px; }
+            .translation-content { padding-top: 8px; }
+            .reader-dock { padding: 3px 10px; }
+            .reader-dock .lang-toggle { height: 38px; }
+        }
 
         /* ── Ask The Book Chat Drawer ── */
         .chat-drawer {
@@ -660,6 +686,7 @@
             display: flex; justify-content: space-between; align-items: center;
         }
         .chat-header h3 { font-family: var(--ff-display); font-size: 20px; text-transform: uppercase; margin: 0; }
+        .chat-drawer:not(.open) { visibility: hidden; }
         .btn-close-chat { background: none; border: none; font-size: 24px; cursor: pointer; color: #111; }
         
         .chat-messages {
@@ -682,21 +709,24 @@
             padding: 0 20px; background: #111; color: #fff; border: none; font-weight: bold; cursor: pointer; text-transform: uppercase;
         }
         
-        .btn-ask-floating {
-            position: fixed; bottom: 30px; right: 30px;
-            background: #111; color: #fff; padding: 16px 24px; border-radius: 999px;
-            font-family: var(--ff-display); font-weight: bold; text-transform: uppercase;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.2); cursor: pointer; border: none; z-index: 999;
-            transition: transform 0.3s var(--ease);
+        .chat-drawer {
+            width: min(100%, 400px); height: 100dvh;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right)
+                     env(safe-area-inset-bottom) env(safe-area-inset-left);
         }
-        .btn-ask-floating:hover { transform: scale(1.05); }
+        .chat-input { min-width: 0; font-size: 16px; }
+        .msg { overflow-wrap: anywhere; }
+        @media (max-height: 500px), (max-width: 450px) {
+            .chat-input-area, .chat-header, .chat-messages { padding: 10px 14px; }
+            .btn-close-chat { min-width: 36px; }
+        }
         body.dark-mode .chat-drawer { background: #1e1e1e; border-left-color: #333; }
         body.dark-mode .chat-header { background: #111; border-bottom-color: #333; }
         body.dark-mode .chat-header h3 { color: #fff; }
         body.dark-mode .btn-close-chat { color: #fff; }
         body.dark-mode .chat-input-area { background: #111; border-top-color: #333; }
         body.dark-mode .chat-input { background: #1e1e1e; color: #fff; border-color: #444; }
-        body.dark-mode .btn-ask-floating { background: #fff; color: #111; }
+
 
     </style>
 </head>
@@ -705,7 +735,7 @@
 
     <!-- ── Top Bar ── -->
     <div class="top-bar">
-        <a href="{% url 'dashboard' %}" class="back-link">
+        <a href="{% url 'dashboard' %}" class="back-link" aria-label="Back to library">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
                 stroke-linejoin="round">
                 <path d="M10 12L6 8l4-4" />
@@ -714,11 +744,11 @@
         </a>
 
         <div class="page-nav">
-            <button id="prev-btn" title="Previous Page (Left Arrow)">← Prev</button>
+            <button id="prev-btn" title="Previous Page (Left Arrow)" aria-label="Previous page">←<span class="nav-label"> Prev</span></button>
             <span class="page-info">
-                <input type="number" id="page-input" class="page-input" value="1" min="1"> <span style="opacity: 0.6; margin: 0 4px;">/</span> <span id="page-count">-</span>
+                <input type="number" id="page-input" inputmode="numeric" aria-label="Page number" class="page-input" value="1" min="1"> <span style="opacity: 0.6; margin: 0 4px;">/</span> <span id="page-count">-</span>
             </span>
-            <button id="next-btn" title="Next Page (Right Arrow)">Next →</button>
+            <button id="next-btn" title="Next Page (Right Arrow)" aria-label="Next page"><span class="nav-label">Next </span>→</button>
             <div class="zoom-divider" style="width: 1px; height: 20px; background: var(--border-dark); margin: 0 6px;"></div>
             <div class="zoom-controls" style="display: flex; gap: 4px; align-items: center;">
                 <button id="btn-zoom-out" style="padding: 6px 12px; font-size: 14px; line-height: 1;" title="Zoom Out">−</button>
@@ -726,7 +756,7 @@
                 <button id="btn-zoom-in" style="padding: 6px 12px; font-size: 14px; line-height: 1;" title="Zoom In">+</button>
             </div>
             <div class="zoom-divider" style="width: 1px; height: 20px; background: var(--border-dark); margin: 0 6px;"></div>
-            <button id="bookmark-btn" title="Bookmark this page">🔖 Save</button>
+            <button id="bookmark-btn" title="Bookmark this page" aria-label="Bookmark this page"><span class="save-long">Save</span><svg class="save-short" width="16" height="17" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 2h10v14l-5-3-5 3Z"/></svg></button>
         </div>
 
         <div class="top-right">
@@ -737,8 +767,9 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform: translateY(2.5px);"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                 Zen Play
             </button>
-            <div class="lang-toggle" id="langToggle">
-                <button data-lang="normal" id="btnNormal">Normal</button>
+            <button class="btn-speak" id="btnAskBook" aria-label="Ask the Book"><span class="ask-long">Ask the Book</span><span class="ask-short">Ask</span></button>
+            <div class="lang-toggle" id="langToggle" role="group" aria-label="Reading mode">
+                <button data-lang="normal" id="btnNormal">PDF</button>
                 <button data-lang="english" id="btnEnglish">English</button>
                 <button class="active" data-lang="hindi" id="btnHindi">Hindi</button>
                 <button data-lang="hinglish" id="btnHinglish">Hinglish</button>
@@ -779,8 +810,8 @@
         <div class="right-pane">
             <div class="right-header">
                 <span class="right-header-title">Translation</span>
-                <div style="display: flex; gap: 12px; align-items: center;">
-                    <div style="display: flex; border: 1px solid var(--border-dark); border-radius: 999px; overflow: hidden; height: 32px; background: transparent;">
+                <div class="reader-tools">
+                    <div class="font-controls">
                         <button id="btn-font-dec" title="Decrease Font"
                             style="background:transparent; border:none; color:var(--fg); padding: 0 12px; cursor:pointer; font-weight:700; border-right: 1px solid var(--border-dark); font-size:12px;">A-</button>
                         <button id="btn-font-inc" title="Increase Font"
@@ -792,9 +823,6 @@
                             <path d="M3 3v5h5"></path>
                         </svg>
                     </button>
-                    <button id="btnPageSummary" class="btn-speak" type="button" title="Show a short summary">Summary</button>
-                    <button id="btnSearchBook" class="btn-speak" type="button" title="Search pages translated in this book">Search book</button>
-                    <a class="btn-speak" href="{% url 'export_book_notes' book.id %}" title="Download this book's notes">Export notes</a>
                     <button id="btnSpeak" class="btn-speak" style="display: flex; gap: 6px; align-items: center;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -802,16 +830,24 @@
                         </svg>
                         Play
                     </button>
+                    <details class="tool-menu">
+                        <summary aria-label="More reading tools">More ▾</summary>
+                        <div class="tool-options">
+                            <button id="btnPageSummary" class="btn-speak" type="button">Summary</button>
+                            <button id="btnSearchBook" class="btn-speak" type="button">Search book</button>
+                            <a class="btn-speak" href="{% url 'export_book_notes' book.id %}">Export notes</a>
+                        </div>
+                    </details>
                     <span class="lang-badge" id="langBadge">HINDI</span>
                 </div>
             </div>
 
-            <div id="loader" class="loader-container">
+            <div id="loader" role="status" class="loader-container">
                 <div class="spinner"></div>
                 <span class="loader-text">Translating…</span>
             </div>
 
-            <div class="translation-content" id="translated-text"></div>
+            <div class="translation-content" id="translated-text" aria-live="polite"></div>
             <div style="display:flex;align-items:center;gap:8px;padding:0 24px 16px;flex-wrap:wrap;">
                 <span style="font-size:12px;color:var(--gray-1);">Was this translation helpful?</span>
                 <button id="feedbackHelpful" class="btn-speak" type="button">Yes</button>
@@ -826,12 +862,7 @@
     </div>
 
 
-    <!-- Mobile Bottom Bar -->
-    <div class="mobile-bottom-bar">
-        <button id="mobBtnEng" class="active">ENG</button>
-        <button id="mobBtnHin">HIN</button>
-        <button id="mobBtnHinglish">HINGLISH</button>
-    </div>
+    <div class="reader-dock"></div>
 
     <script>
         // ─── State ───────────────────────────────────────
@@ -852,6 +883,7 @@
         document.getElementById('btnPageSummary').addEventListener('click', () => {
             summaryBox.hidden = !summaryBox.hidden;
             summaryTextEl.textContent = activePageSummary || 'Translate a page to create its summary.';
+            if (!summaryBox.hidden) summaryBox.scrollIntoView({block: 'nearest'});
         });
         document.getElementById('btnSearchBook').addEventListener('click', async () => {
             const query = window.prompt('Search translated pages in this book:');
@@ -895,88 +927,35 @@
         let pageNum = parseInt(localStorage.getItem('anuvad_book_' + bookId + '_page')) || 1;
         let pageIsRendering = false;
         let pageNumIsPending = null;
-        let currentLang = localStorage.getItem('anuvad_lang') || 'hindi';
+        const narrowScreen = matchMedia('(max-width: 719px), (max-width: 899px) and (orientation: portrait)');
+        let currentLang = localStorage.getItem('anuvad_lang');
+        if (!['normal', 'english', 'hindi', 'hinglish'].includes(currentLang)) {
+            currentLang = narrowScreen.matches ? 'normal' : 'hindi';
+        }
         // Opening a different book should never silently spend a monthly slot.
         if (currentLang === 'hinglish' && {{ new_hinglish_book|yesno:"true,false" }}) {
             currentLang = 'normal';
         }
         
-        // ─── Mobile Logic ───
-        const mobBtnEng = document.getElementById('mobBtnEng');
-        const mobBtnHin = document.getElementById('mobBtnHin');
-        const mobBtnHinglish = document.getElementById('mobBtnHinglish');
-        const leftPane = document.querySelector('.left-pane');
+        // Move the same selector on rotation. A viewport change never resets the
+        // language, requests a new translation, or consumes a monthly slot.
         const rightPane = document.querySelector('.right-pane');
-        const topBar = document.querySelector('.top-bar');
-
-        function setMobileView(view) {
-            // view: 'eng', 'hin', 'hinglish'
-            [mobBtnEng, mobBtnHin, mobBtnHinglish].forEach(b => b?.classList.remove('active'));
-            
-            if (view === 'eng') {
-                mobBtnEng?.classList.add('active');
-                leftPane.classList.remove('mobile-hidden');
-                rightPane.classList.add('mobile-hidden');
-            } else {
-                if (view === 'hin') mobBtnHin?.classList.add('active');
-                if (view === 'hinglish') mobBtnHinglish?.classList.add('active');
-                
-                leftPane.classList.add('mobile-hidden');
-                rightPane.classList.remove('mobile-hidden');
-                
-                // Trigger translation logic
-                if (view === 'hin') {
-                    document.getElementById('btnHindi').click();
-                } else if (view === 'hinglish') {
-                    document.getElementById('btnHinglish').click();
-                }
-            }
-        }
-
-        mobBtnEng?.addEventListener('click', () => setMobileView('eng'));
-        mobBtnHin?.addEventListener('click', () => setMobileView('hin'));
-        mobBtnHinglish?.addEventListener('click', () => setMobileView('hinglish'));
-
-        // Initialize based on window size
-        function initMobileView() {
-            if (window.innerWidth <= 768) {
-                setMobileView('eng'); // Default to showing PDF on mobile initially
-            } else {
-                leftPane.classList.remove('mobile-hidden');
-                rightPane.classList.remove('mobile-hidden');
-            }
-        }
-        initMobileView();
-        window.addEventListener('resize', initMobileView);
-
-        // ─── Auto-Hide Navbar on Scroll ───
-        let lastScrollY = 0;
-        // The rightPane is the scrollable container for translation
-        rightPane.addEventListener('scroll', () => {
-            if (window.innerWidth > 768) return;
-            const currentY = rightPane.scrollTop;
-            if (currentY > lastScrollY && currentY > 50) {
-                // Scroll down -> hide top bar
-                topBar.style.transform = 'translateY(-100%)';
-            } else {
-                // Scroll up -> show top bar
-                topBar.style.transform = 'translateY(0)';
-            }
-            lastScrollY = currentY;
-        }, { passive: true });
-        
-        // PDF Container Scroll
         const pdfContainer = document.querySelector('.pdf-container');
-        pdfContainer.addEventListener('scroll', () => {
-            if (window.innerWidth > 768) return;
-            const currentY = pdfContainer.scrollTop;
-            if (currentY > lastScrollY && currentY > 50) {
-                topBar.style.transform = 'translateY(-100%)';
-            } else {
-                topBar.style.transform = 'translateY(0)';
-            }
-            lastScrollY = currentY;
-        }, { passive: true });
+        const modes = document.getElementById('langToggle');
+        const toolsMenu = document.querySelector('.tool-menu');
+        function positionModes() {
+            if (narrowScreen.matches) document.querySelector('.reader-dock').append(modes);
+            else document.querySelector('.top-right').insertBefore(modes, document.getElementById('btn-theme'));
+            toolsMenu.open = false;
+        }
+        positionModes();
+        narrowScreen.addEventListener('change', positionModes);
+        document.addEventListener('click', e => {
+            if (!e.target.closest('.tool-menu summary')) toolsMenu.open = false;
+        });
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') toolsMenu.open = false;
+        });
 
         let currentPageText = '';  // Store the extracted text for re-translation on toggle
         const pageTextMap = {};    // Extracted text cache by page number: { [pageNum]: text }
@@ -1030,6 +1009,7 @@
             if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) {
                 return;
             }
+            if (!pdfDoc || (e.key === ' ' && (tag === 'button' || tag === 'summary'))) return;
             if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
                 if (pageNum > 1) {
                     pageNum--;
@@ -1043,26 +1023,18 @@
             }
         });
 
-        pageInputEl.addEventListener('keyup', (e) => {
-            if (e.key === 'Enter') {
-                let num = parseInt(e.target.value);
-                if (num > 0 && num <= pdfDoc.numPages) {
-                    pageNum = num;
-                    queueRenderPage(pageNum);
-                } else {
-                    e.target.value = pageNum;
-                }
-                e.target.blur(); // Remove focus after jumping
-            }
+        // Blur commits the numeric field on both desktop and mobile keyboards.
+        // Use one change handler so Enter does not start a second render.
+        pageInputEl.addEventListener('keydown', e => {
+            if (e.key === 'Enter') e.target.blur();
         });
-        
-        pageInputEl.addEventListener('change', (e) => {
-            let num = parseInt(e.target.value);
-            if (num > 0 && num <= pdfDoc.numPages) {
-                pageNum = num;
-                queueRenderPage(pageNum);
-            } else {
+        pageInputEl.addEventListener('change', e => {
+            const num = Number(e.target.value);
+            if (!pdfDoc || !Number.isInteger(num) || num < 1 || num > pdfDoc.numPages) {
                 e.target.value = pageNum;
+            } else if (num !== pageNum) {
+                pageNum = num;
+                queueRenderPage(num);
             }
         });
 
@@ -1139,11 +1111,17 @@
             if (btnSpeak) btnSpeak.textContent = '🔊 Play';
         }
 
-        function setLang(lang) {
+        function setLang(lang, remember = true) {
+            if (remember && lang === currentLang) return;
+            rightPane.scrollTop = 0;
+            summaryBox.hidden = true;
+            modes.querySelectorAll('button').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
+            });
             activeTranslationController?.abort();
             currentTranslationRequestId++;
             currentLang = lang;
-            localStorage.setItem('anuvad_lang', lang);
+            if (remember) localStorage.setItem('anuvad_lang', lang);
             stopSpeech();
 
             const readerSplit = document.querySelector('.reader-split');
@@ -1175,11 +1153,13 @@
             const textToUse = pageTextMap[pageNum];
             if (textToUse && lang !== 'normal') {
                 fetchTranslation(bookId, pageNum, textToUse, currentLang);
+            } else if (lang !== 'normal' && !translatedTextEl.textContent) {
+                loaderEl.classList.add('show');
             }
         }
 
         // Initialize toggle state
-        setLang(currentLang);
+        setLang(currentLang, false);
 
         btnNormal.addEventListener('click', () => setLang('normal'));
         btnEnglish.addEventListener('click', () => setLang('english'));
@@ -1189,6 +1169,14 @@
         // ─── Render a PDF Page ───────────────────────────
         function renderPage(num) {
             pageIsRendering = true;
+            rightPane.scrollTop = 0;
+            pdfContainer.scrollTop = 0;
+            summaryBox.hidden = true;
+            toolsMenu.open = false;
+            currentPageText = '';
+            pageInputEl.value = num;
+            prevBtn.disabled = num <= 1;
+            nextBtn.disabled = num >= pdfDoc.numPages;
 
             // 1. Immediately abort any in-flight translation request from previous page
             if (activeTranslationController) {
@@ -1224,6 +1212,8 @@
                 // If user skipped past this page while loading, bail out immediately
                 if (num !== pageNum) {
                     pageIsRendering = false;
+                    pageNumIsPending = null;
+                    renderPage(pageNum);
                     return;
                 }
 
@@ -1232,7 +1222,11 @@
                 canvas.width = viewport.width;
 
                 currentRenderTask = page.render({ canvasContext: ctx, viewport });
-                currentRenderTask.promise.then(() => {
+                currentRenderTask.promise.catch(err => {
+                    if (err.name !== 'RenderingCancelledException') {
+                        console.warn('PDF render error:', err);
+                    }
+                }).finally(() => {
                     currentRenderTask = null;
                     pageIsRendering = false;
                     if (pageNumIsPending !== null) {
@@ -1240,15 +1234,7 @@
                         pageNumIsPending = null;
                         renderPage(nextNum);
                     }
-                }).catch(err => {
-                    currentRenderTask = null;
-                    pageIsRendering = false;
-                    if (err.name !== 'RenderingCancelledException') {
-                        console.warn('PDF render error:', err);
-                    }
                 });
-
-                pageInputEl.value = num;
 
                 // 3. Extract text and translate with debounce for rapid skipping
                 extractDebounceTimer = setTimeout(() => {
@@ -1256,8 +1242,14 @@
                         extractAndTranslate(page, num);
                     }
                 }, 150);
-            }).catch(err => {
+            }).catch(() => {
                 pageIsRendering = false;
+                if (pageNumIsPending !== null) {
+                    pageNumIsPending = null;
+                    renderPage(pageNum);
+                } else {
+                    showTranslationError('Could not open this page. Please retry.');
+                }
             });
         }
 
@@ -1341,7 +1333,7 @@
                 // Guard: if user navigated away while getTextContent was resolving, abort!
                 if (num !== pageNum) return;
 
-                const cleanedText = extractBookText(textContent.items);
+                const cleanedText = extractBookText(textContent.items).replace(/\x00/g, '').trim();
 
                 if (!cleanedText) {
                     loaderEl.classList.add('show');
@@ -1358,7 +1350,7 @@
                             const ocrText = (data.text || '').trim();
                             if (!ocrText) {
                                 loaderEl.classList.remove('show');
-                                translatedTextEl.textContent = 'OCR could not read text on this page.';
+                                showTranslationError('No readable text found. Try a page with more text.');
                                 translatedTextEl.style.display = 'block';
                                 return;
                             }
@@ -1370,7 +1362,7 @@
                         .catch(() => {
                             if (num !== pageNum) return;
                             loaderEl.classList.remove('show');
-                            translatedTextEl.textContent = 'OCR failed to process this page. Try a clearer scan.';
+                            showTranslationError('Could not read this scanned page. Try a clearer scan.');
                             translatedTextEl.style.display = 'block';
                         });
                     return;
@@ -1384,7 +1376,28 @@
                         fetchTranslation(bookId, num, currentPageText, currentLang, forceRefresh);
                     }
                 }
+            }).catch(() => {
+                if (num === pageNum) showTranslationError('Could not read the page text. Please retry.');
             });
+        }
+
+        function showTranslationError(message, retryable = true) {
+            loaderEl.classList.remove('show');
+            translatedTextEl.style.display = 'block';
+            translatedTextEl.textContent = message;
+            if (!retryable) return;
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn-speak retry-translation';
+            retry.textContent = 'Retry translation';
+            retry.addEventListener('click', () => {
+                if (pageTextMap[pageNum]) {
+                    fetchTranslation(bookId, pageNum, pageTextMap[pageNum], currentLang);
+                } else {
+                    btnRefresh.click();
+                }
+            });
+            translatedTextEl.append(retry);
         }
 
         // ─── Fetch Translation from Backend ──────────────
@@ -1454,7 +1467,20 @@
                 }),
                 signal: activeTranslationController.signal
             })
-            .then(res => res.json())
+            .then(async res => {
+                if (res.redirected) return {error: 'Please sign in again to translate this page.'};
+                if (!res.headers.get('content-type')?.includes('application/json')) {
+                    throw new Error('Translation response unavailable');
+                }
+                const data = await res.json();
+                if (!res.ok) {
+                    data.error ||= 'Could not translate this page.';
+                    data.retryable = res.status >= 500 || res.status === 429;
+                } else if (!data.hindi_text?.trim()) {
+                    return {error: 'No translation was returned for this page.', retryable: true};
+                }
+                return data;
+            })
             .then(data => {
                 // RACE CONDITION DEFENSE:
                 // Strictly ignore response if:
@@ -1472,7 +1498,7 @@
                 translatedTextEl.style.display = 'block';
 
                 if (data.error) {
-                    translatedTextEl.textContent = 'Error: ' + data.error;
+                    showTranslationError(data.error, Boolean(data.retryable));
                     if (data.limit === 'hinglish') {
                         const link = document.createElement('a');
                         link.href = "{% url 'plans' %}";
@@ -1481,8 +1507,8 @@
                         translatedTextEl.append(' ', link);
                     }
                 } else {
-                        activePageSummary = data.summary_text || '';
-                        pageSummaryCache[cacheKey] = activePageSummary;
+                    activePageSummary = data.summary_text || '';
+                    pageSummaryCache[cacheKey] = activePageSummary;
                     const translatedResult = data.hindi_text || '';
                     translationCache[cacheKey] = translatedResult;
                     displayTranslation(translatedResult);
@@ -1498,8 +1524,7 @@
                 }
                 loaderEl.classList.remove('show');
                 translatedTextEl.style.display = 'block';
-                translatedTextEl.innerHTML =
-                    '<span class="error-text">Failed to fetch translation.</span>';
+                showTranslationError('Could not reach the translation service. Check your connection and retry.');
                 console.error('Translation error:', err);
             });
         }
@@ -1507,12 +1532,19 @@
         // ─── Refresh Button ──────────────────────────────
         const btnRefresh = document.getElementById('btnRefresh');
         btnRefresh.addEventListener('click', () => {
+            if (!pdfDoc) return;
             const pageToRefresh = pageNum;
             const cacheKey = `${bookId}_${pageToRefresh}_${currentLang}`;
             delete translationCache[cacheKey];
             delete pageTextMap[pageToRefresh];
 
-            pdfDoc.getPage(pageToRefresh).then(page => extractAndTranslate(page, pageToRefresh, true));
+            translatedTextEl.style.display = 'none';
+            loaderEl.classList.add('show');
+            pdfDoc.getPage(pageToRefresh)
+                .then(page => extractAndTranslate(page, pageToRefresh, true))
+                .catch(() => {
+                    if (pageToRefresh === pageNum) showTranslationError('Could not load this page.');
+                });
         });
 
         // ─── Page Navigation ─────────────────────────────
@@ -1536,13 +1568,13 @@
         }
 
         prevBtn.addEventListener('click', () => {
-            if (pageNum <= 1) return;
+            if (!pdfDoc || pageNum <= 1) return;
             pageNum--;
             queueRenderPage(pageNum);
         });
 
         nextBtn.addEventListener('click', () => {
-            if (pageNum >= pdfDoc.numPages) return;
+            if (!pdfDoc || pageNum >= pdfDoc.numPages) return;
             const isAuthenticated = "{{ request.user.is_authenticated|yesno:'true,false' }}" === "true";
             if (!isAuthenticated && pageNum >= 2) {
                 window.authTeaseEnforced = true;
@@ -1563,11 +1595,16 @@
         // ─── Load PDF Document ───────────────────────────
         pdfjsLib.getDocument(pdfUrl).promise.then(doc => {
             pdfDoc = doc;
+            pageNum = Math.min(Math.max(1, pageNum), doc.numPages);
             pageCountEl.textContent = pdfDoc.numPages;
             renderPage(pageNum);
         }).catch(function(error) {
             console.error('PDF JS Error:', error);
-            document.getElementById('pdf-render').innerHTML = '<div style="padding: 40px; text-align: center;"><p class="error-text" style="font-size: 18px; margin-bottom: 12px; font-weight: bold; color: #e74c3c;">Error loading PDF.</p><p style="color: var(--gray-1); font-size: 14px; max-width: 400px; margin: 0 auto;">If this is an old book, Render (your hosting provider) deletes files on every new deployment. Please go back to the dashboard and re-upload the PDF to read it again.</p></div>';
+            const notice = document.createElement('p');
+            notice.className = 'error-text';
+            notice.textContent = 'Could not open this PDF. Reload the page or reopen it from your library.';
+            pdfContainer.replaceChildren(notice);
+            showTranslationError(notice.textContent, false);
         });
 
         // ─── Text to Speech ──────────────────────────────
@@ -1576,7 +1613,7 @@
                 if (currentAudio && !currentAudio.paused) {
                     stopSpeech();
                 } else {
-                    const textToRead = translationCache[bookId + '_' + pageNum + '_' + currentLang] || translatedTextEl.textContent;
+                    const textToRead = translationCache[bookId + '_' + pageNum + '_' + currentLang];
                     if (!textToRead || !textToRead.trim()) return;
 
                     btnSpeak.textContent = '⏳ Loading...';
@@ -1662,17 +1699,10 @@
                 chatMessages.scrollTop = chatMessages.scrollHeight;
                 
                 try {
-                    let pageText = "";
-                    const translatedTextEl = document.getElementById('translated-text');
-                    const englishContentEl = document.getElementById('english-content');
-                    if (translatedTextEl && translatedTextEl.innerText) {
-                        const originalNotation = translationCache[bookId + '_' + pageNum + '_' + currentLang];
-                        pageText += "Translated text:\n" + (originalNotation || translatedTextEl.innerText) + "\n";
-                    }
-                    if (englishContentEl && englishContentEl.innerText) {
-                        pageText += "Original text:\n" + englishContentEl.innerText;
-                    }
-                    
+                    const source = pageTextMap[pageNum] || '';
+                    const translated = translationCache[bookId + '_' + pageNum + '_' + currentLang];
+                    const pageText = translated || source;
+
                     const res = await fetch('/api/ask-book/', {
                         method: 'POST',
                         headers: {
@@ -1756,7 +1786,7 @@
 
 
     <!-- Ask The Book Drawer -->
-    <button class="btn-ask-floating" id="btnAskBook">Ask the Book</button>
+
     <div class="chat-drawer" id="chatDrawer">
         <div class="chat-header">
             <h3>AI Tutor</h3>

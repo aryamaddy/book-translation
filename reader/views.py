@@ -2,6 +2,8 @@ import os
 import json
 import csv
 from io import StringIO
+import logging
+from time import monotonic
 import requests as http_requests
 from dotenv import load_dotenv
 from django.contrib.auth.decorators import login_required
@@ -25,11 +27,12 @@ from django.views.decorators.csrf import ensure_csrf_cookie, requires_csrf_token
 from .models import Book, TranslationCache, TranslationFeedback, Vocabulary, UserProfile, ErrorLog, ReadingProgress, Bookmark, BookTag, BookTagAssignment
 from .forms import BookForm, UserProfileForm, RegisterForm, PageTranslationForm, AskBookForm, TTSForm
 from django_ratelimit.decorators import ratelimit
-from .hinglish import translate as translate_hinglish
+from .hinglish import TranslationUnavailable, romanize_hindi, translate as translate_hinglish
 from gtts import gTTS
 from io import BytesIO
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 
 def _safe_next_url(request):
@@ -746,10 +749,15 @@ def _translate_chunks_english(text):
 def _translate_to_hinglish(english_text):
     """Use structured responses so missing lines and changed formulas can be rejected."""
     providers = []
+    deadline = monotonic() + 48
 
     def provider(client, model, structured):
         def generate(prompt, payload):
-            options = {'response_format': {'type': 'json_object'}} if structured else {}
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            options = {'response_format': {'type': 'json_object'},
+                       'timeout': min(18, remaining)} if structured else {}
             if model == 'qwen/qwen3.8-27b':
                 options['reasoning_effort'] = 'none'
             result = client.chat.completions.create(
@@ -771,7 +779,12 @@ def _translate_to_hinglish(english_text):
     elif G4FClient:
         providers.append(lambda prompt, payload: provider(G4FClient(), 'gpt-4o-mini', False)(prompt, payload))
 
-    providers.append(_romanized_fallback)
+    def fallback(prompt, payload):
+        if monotonic() >= deadline:
+            raise TimeoutError
+        return _romanized_fallback(prompt, payload)
+
+    providers.append(fallback)
     return translate_hinglish(english_text, providers)
 
 
@@ -779,37 +792,10 @@ def _romanized_fallback(prompt, payload):
     """Keep the same line and notation checks on the non-LLM fallback."""
     source = json.loads(payload)['lines']
     text = '\n'.join(source.values())
-    hindi_text = _translate_chunks_hindi(text) if not re.search(r'[\u0900-\u097f]', text) else text
+    hindi_text = _translate_chunks_hindi(text) if re.search(r'[a-zA-Z]{2,}', text) else text
     if not re.search(r'[\u0900-\u097f]', hindi_text):
-        raise ValueError('Translation unavailable')
-    url = "https://translate.googleapis.com/translate_a/single"
-    chunk_size = 4000
-    hindi_chunks = [hindi_text[i:i + chunk_size] for i in range(0, len(hindi_text), chunk_size)]
-    romanized_parts = []
-
-    for chunk in hindi_chunks:
-        try:
-            params = {
-                'client': 'gtx',
-                'sl': 'hi',
-                'tl': 'en',
-                'dt': 'rm'
-            }
-            response = http_requests.post(url, params=params, data={'q': chunk}, timeout=15)
-            data = response.json()
-
-            if data and data[0]:
-                for segment in data[0]:
-                    if segment and len(segment) > 3 and segment[3]:
-                        romanized_parts.append(segment[3])
-                    elif segment and segment[0]:
-                        romanized_parts.append(segment[0])
-            else:
-                romanized_parts.append(chunk)
-        except Exception:
-            romanized_parts.append(chunk)
-
-    romanized = ''.join(romanized_parts).strip().splitlines()
+        raise RuntimeError('Translation unavailable')
+    romanized = romanize_hindi(hindi_text).strip().splitlines()
     if len(romanized) != len(source):
         raise ValueError('Translation lost line breaks')
     return json.dumps(dict(zip(source, romanized)))
@@ -824,6 +810,11 @@ def translate_page(request):
     if request.method == 'POST':
         try:
             data = json.loads(request.body)
+            if not isinstance(data, dict):
+                return JsonResponse({'error': 'Invalid request data'}, status=400)
+            if isinstance(data.get('english_text'), str):
+                # Some PDF fonts expose embedded NULs that PostgreSQL cannot store.
+                data['english_text'] = data['english_text'].replace('\x00', '')
             form = PageTranslationForm(data)
             
             if not form.is_valid():
@@ -908,9 +899,18 @@ def translate_page(request):
             return JsonResponse({'error': str(exc), 'limit': 'hinglish'}, status=403)
         except Http404:
             raise
-        except Exception:
-            ErrorLog.objects.create(action='Translation provider error', error_message='Translation provider request failed.', user_info=request.user.username)
-            return JsonResponse({'error': 'Translation is temporarily unavailable. Please try again.'}, status=502)
+        except TranslationUnavailable as exc:
+            logger.warning('Hinglish unavailable: %s', exc.reason)
+            message = {
+                'busy': 'Translation is busy right now. Please wait a minute and retry.',
+                'invalid': 'Some lines could not be translated accurately. Retry this page or view the original PDF.',
+                'provider': 'The translation service did not respond. Please retry this page.',
+            }[exc.reason]
+            return JsonResponse({'error': message, 'retryable': True}, status=503)
+        except Exception as exc:
+            logger.error('Page translation failed: %s', type(exc).__name__)
+            return JsonResponse({'error': 'Could not load this translation. Please retry this page.',
+                                 'retryable': True}, status=502)
 
     return JsonResponse({'error': 'Invalid request method'}, status=405)
 

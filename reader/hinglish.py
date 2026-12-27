@@ -1,7 +1,19 @@
 """Translate prose while keeping the book's mathematical notation intact."""
 import json
+import logging
 import re
 from collections import Counter
+
+
+logger = logging.getLogger(__name__)
+
+
+class TranslationUnavailable(Exception):
+    """No provider returned complete, valid text for the remaining lines."""
+
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__(reason)
 
 
 PROMPT = """Translate this book into natural Roman Hinglish for an Indian reader.
@@ -23,6 +35,9 @@ Example: If [[M0]] is negative, reverse the inequality when dividing by [[M1]].
 Agar [[M0]] negative hai, toh [[M1]] se divide karte waqt inequality ka sign palat do.
 Example: For example, [[M0]] implies [[M1]]. -> Jaise, [[M0]] se [[M1]] milta hai.
 Example: Find the roots of [[M1]]. -> [[M1]] ke roots nikaalo.
+Use the language people speak when telling a story. Keep the same names,
+points of view, emotions and quoted dialogue. Preserve the line IDs even
+when the first or last line is a sentence fragment.
 For prose use the author's voice, not a word-by-word transliteration."""
 
 # Protect delimited TeX, ordinary expressions, quantities and standalone variables.
@@ -96,27 +111,75 @@ def _mask(text, notation):
     return lines
 
 
-def _validate(source, response):
+# The backup Hindi translator already returned the words. Reading them in
+# Roman script must not depend on a second remote service being available.
+_VOWELS = dict(zip('अआइईउऊऋएऐओऔऑ', 'a aa i ee u oo ri e ai o au o'.split()))
+_MATRAS = dict(zip('ािीुूृेैोौॉ', 'aa i ee u oo ri e ai o au o'.split()))
+_CONSONANTS = dict(zip(
+    'कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहक़ख़ग़ज़ड़ढ़फ़',
+    'k kh g gh n ch chh j jh n t th d dh n t th d dh n p ph b bh m y r l v sh sh s h q kh g z d dh f'.split(),
+))
+_COMMON = {'मैं': 'main', 'हूँ': 'hoon', 'हैं': 'hain', 'में': 'mein', 'नहीं': 'nahi',
+           'और': 'aur', 'एक': 'ek', 'यह': 'yeh', 'वह': 'woh', 'भी': 'bhi', 'की': 'ki',
+           'था': 'tha', 'थी': 'thi', 'थे': 'the', 'गई': 'gayi', 'गया': 'gaya', 'हुआ': 'hua',
+           'रही': 'rahi', 'रहा': 'raha', 'अपने': 'apne', 'अपनी': 'apni', 'करने': 'karne'}
+
+
+def romanize_hindi(text):
+    """Last-resort transliteration. Leave identifiers and notation markers intact."""
+    import unicodedata
+
+    def word(match):
+        value = unicodedata.normalize('NFC', match[0])
+        if value in _COMMON:
+            return _COMMON[value]
+        result = []
+        for i, letter in enumerate(value):
+            following = value[i + 1:i + 2]
+            if letter in _CONSONANTS:
+                result.append(_CONSONANTS[letter])
+                if following and following not in _MATRAS and following not in ('्', '़'):
+                    result.append('a')
+            elif letter in _MATRAS:
+                result.append(_MATRAS[letter])
+            elif letter in _VOWELS:
+                result.append(_VOWELS[letter])
+            elif letter in ('ं', 'ँ'):
+                result.append('n')
+            elif letter == 'ः':
+                result.append('h')
+            elif letter not in ('्', '़', '\u200c', '\u200d'):
+                result.append(letter)  # The validator rejects unreadable characters.
+        return ''.join(result)
+
+    return re.sub(r'[\u0900-\u0963\u200c\u200d]+', word, text.replace('।', '.').replace('॥', '.'))
+
+
+def _parse_response(response):
     response = response.strip()
     if response.startswith(chr(96) * 3):
         response = '\n'.join(response.splitlines()[1:-1])
-    translated = json.loads(response)
-    if not isinstance(translated, dict) or set(translated) != set(source):
-        raise ValueError('Missing lines')
-    for key, original in source.items():
-        value = translated[key]
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError('Empty line')
-        if Counter(_MARKER.findall(original)) != Counter(_MARKER.findall(value)):
-            raise ValueError('Notation changed')
-        if original.strip().casefold() == value.strip().casefold() and _ENGLISH.search(original):
-            raise ValueError('English sentence was skipped')
-        plain = _MARKER.sub('', value)
-        if re.search(r'[\u0900-\u097f]|\[\[M', plain) or _STRONG.search(plain):
-            raise ValueError('Unexpected notation or script')
-        if not _WORD.search(plain) or len(plain) > 4 * len(original) + 60:
-            raise ValueError('Incomplete or unrelated translation')
-    return translated
+    data = json.loads(response)
+    if not isinstance(data, dict):
+        raise ValueError('Expected a line map')
+    if isinstance(data.get('lines'), dict):
+        return data['lines']
+    return data
+
+
+def _validate_line(original, value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('Empty line')
+    if Counter(_MARKER.findall(original)) != Counter(_MARKER.findall(value)):
+        raise ValueError('Notation changed')
+    if original.strip().casefold() == value.strip().casefold() and _ENGLISH.search(original):
+        raise ValueError('English sentence was skipped')
+    plain = _MARKER.sub('', value)
+    if re.search(r'[\u0900-\u097f\x00]|\[\[M', plain) or _STRONG.search(plain):
+        raise ValueError('Unexpected notation or script')
+    if not _WORD.search(plain) or len(plain) > 4 * len(original) + 60:
+        raise ValueError('Incomplete or unrelated translation')
+    return value.strip()
 
 
 def _split_long_lines(lines, limit=3600):
@@ -140,20 +203,42 @@ def translate(text, providers):
     pending = {}
 
     def finish():
-        if not pending:
-            return
-        refs = {m: notation[m] for line in pending.values() for m in _MARKER.findall(line)}
-        payload = json.dumps({'lines': pending, 'notation': refs}, ensure_ascii=False)
+        # Retain validated lines only within this request. Subsequent providers
+        # see only unresolved IDs, and partial pages never reach the cache.
+        failures = []
         for provider in providers:
+            if not pending:
+                return
+            refs = {m: notation[m] for line in pending.values() for m in _MARKER.findall(line)}
+            payload = json.dumps({'lines': pending, 'notation': refs}, ensure_ascii=False)
             try:
-                result = _validate(pending, provider(PROMPT, payload))
-            except Exception:
+                result = _parse_response(provider(PROMPT, payload))
+                if result.keys() - pending.keys():
+                    raise ValueError('Unexpected line IDs')
+            except Exception as exc:
+                status = getattr(exc, 'status_code', None)
+                if status == 429:
+                    failures.append('busy')
+                elif isinstance(exc, (ValueError, TypeError)):
+                    failures.append('invalid')
+                else:
+                    failures.append('provider')
+                # Never log page content, API keys or provider response bodies.
+                logger.warning('Hinglish attempt failed (%s, status=%s)', type(exc).__name__, status)
                 continue
-            for key, value in result.items():
-                lines[int(key)] = value.strip()
-            pending.clear()
-            return
-        raise ValueError('Could not translate without changing notation')
+
+            for key in list(pending):
+                try:
+                    lines[int(key)] = _validate_line(pending[key], result.get(key))
+                except ValueError:
+                    continue
+                del pending[key]
+            if pending:
+                failures.append('invalid')
+                logger.info('Retrying %d incomplete Hinglish lines', len(pending))
+        if pending:
+            reason = 'busy' if 'busy' in failures else ('invalid' if 'invalid' in failures else 'provider')
+            raise TranslationUnavailable(reason)
 
     size = 0
     for i, line in enumerate(lines):
