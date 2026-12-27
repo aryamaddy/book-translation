@@ -60,6 +60,12 @@
         .plan {flex:1 1 180px}
         .plan strong {font-size:15px}
         .actions {gap:8px}
+        .danger {color:#a32921;background:#fff1ee;border-color:#efc5bf}
+        .manage {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+        .manage select {font:inherit;min-height:44px;min-width:0;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--paper);color:var(--fg)}
+        .manage button {padding-inline:14px}
+        .manage .switch {display:flex;gap:8px}
+        .current {color:#237048;background:#dbf1e4;padding:3px 9px;border-radius:9px;font-size:13px}
         .empty {padding:48px 20px;text-align:center}
         .empty p {max-width:42ch;margin:auto}
         .pages {font-size:14px;margin-top:22px}
@@ -78,8 +84,13 @@
             .art {padding:12px}
             .art svg {height:106px}
             .credentials {padding:22px}
-            .tabs {gap:0;justify-content:space-between;font-size:14px;margin:20px 0 14px}
-            .tabs a {padding:12px 4px}
+            .tabs {gap:0;justify-content:space-between;font-size:clamp(12px,3.6vw,15px);margin:20px 0 14px}
+            .tabs a {padding:12px 1px}
+            .count {padding:1px 5px;margin-left:0}
+            .manage {display:grid;grid-template-columns:1fr 1fr}
+            .manage .switch,.manage a,.manage button:only-child {grid-column:1/-1}
+            .switch select,.switch button {flex:1}
+            .manage button {padding:10px 6px;font-size:14px}
             .record {padding:16px;gap:12px;align-items:stretch;flex-direction:column}
             .identity,.plan {flex:auto}
             .actions button {flex:1;padding:11px 10px}
@@ -135,39 +146,58 @@
 {% else %}
     <div class="eyebrow">Anuvad admin</div>
     <h1>Subscriptions</h1>
-    <p>Review plan requests{% if user.is_superuser %}, give Gold access{% endif %} and check past decisions.</p>
+    <p>{% if user.is_superuser %}Give Gold or another plan from Readers. Manage existing subscriptions in Active.{% else %}Review plan requests and check past decisions.{% endif %}</p>
     <div class="tabs">
         <a href="?tab=pending" {% if tab == 'pending' %}aria-current="page"{% endif %}>Requests <span class="count">{{ pending_count }}</span></a>
-        {% if user.is_superuser %}<a href="?tab=gold" {% if tab == 'gold' %}aria-current="page"{% endif %}>Give Gold</a>{% endif %}
+        {% if user.is_superuser %}
+        <a href="?tab=active" {% if tab == 'active' %}aria-current="page"{% endif %}>Active</a>
+        <a href="?tab=gold" {% if tab == 'gold' %}aria-current="page"{% endif %}>Readers</a>
+        {% endif %}
         <a href="?tab=history" {% if tab == 'history' %}aria-current="page"{% endif %}>History</a>
     </div>
     {% for message in messages %}<div class="note {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
-    {% if tab == 'gold' %}<p>Give a reader one free month of Gold with 1 GB of storage and unlimited Hinglish PDFs.</p>{% endif %}
+    {% if tab == 'gold' %}<p>New grants and plan changes start now and last one month, at no charge.</p>{% endif %}
+    {% if tab == 'active' %}<p>Extend adds a month to the expiry date. Revoke returns the reader to Free immediately.</p>{% endif %}
     <form class="search" method="get" role="search">
         <input name="tab" type="hidden" value="{{ tab }}">
-        <input name="q" type="search" placeholder="Username or email" aria-label="Username or email" value="{{ query }}" maxlength="150" {% if tab == 'gold' %}required{% endif %}>
+        <input name="q" type="search" placeholder="Username or email" aria-label="Username or email" value="{{ query }}" maxlength="150">
         <button>Search</button>
     </form>
     {% if query %}<p style="margin-bottom:16px">{{ page.paginator.count }} result{{ page.paginator.count|pluralize }} · <a href="?tab={{ tab }}">Clear search</a></p>{% endif %}
     {% for item in page %}
         <article class="card row record">
-            {% if tab == 'gold' %}
+            {% if tab == 'gold' or tab == 'active' %}
                 <div class="identity"><strong>{{ item.username }}</strong><small>{{ item.email }}</small></div>
-                <div class="plan"><strong>{{ item.current_plan|default:"Free"|title }} plan</strong>
+                <div class="plan"><strong>{% if item.subscription_id %}{{ item.current_plan|title }} active{% else %}Free plan{% endif %}</strong>
                     {% if item.expiry %}<small>Until {{ item.expiry|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>{% endif %}
                 </div>
-                {% if item.waiting %}<a href="?tab=pending&amp;q={{ item.username|urlencode }}">Review request →</a>
-                {% elif item.current_plan == 'gold' %}<strong>Gold active</strong>
-                {% else %}
-                    <form method="post" class="actions" data-reader="{{ item.username }}" data-plan="{{ item.current_plan|default:'free' }}">
-                        {% csrf_token %}<input type="hidden" name="target" value="{{ item.pk }}">
-                        <button class="gold" name="action" value="give_gold">Give Gold</button>
-                    </form>
-                {% endif %}
+                <form method="post" class="manage" data-reader="{{ item.username }}" data-plan="{{ item.current_plan|default:'free'|title }}">
+                    {% csrf_token %}<input type="hidden" name="target" value="{{ item.pk }}">
+                    {% if item.waiting %}
+                        <a href="?tab=pending&amp;q={{ item.username|urlencode }}">Review request →</a>
+                    {% else %}
+                        <div class="switch">
+                            <select name="plan" aria-label="New plan for {{ item.username }}">
+                                {% for option in paid_plans %}
+                                    {% if option.code != item.current_plan %}
+                                    <option value="{{ option.code }}" {% if option.code == 'gold' %}selected{% endif %}>{{ option.code|title }}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </select>
+                            {% if item.subscription_id %}<button name="action" value="change">Change plan</button>
+                            {% else %}<button class="gold" name="action" value="grant">Give plan</button>{% endif %}
+                        </div>
+                        {% if item.subscription_id %}<button class="secondary" name="action" value="extend">Extend 1 month</button>{% endif %}
+                    {% endif %}
+                    {% if item.subscription_id %}
+                        <input type="hidden" name="subscription" value="{{ item.subscription_id }}">
+                        <button class="danger" name="action" value="revoke">Revoke access</button>
+                    {% endif %}
+                </form>
             {% else %}
                 <div class="identity"><strong>{{ item.user.username }}</strong><small>{{ item.user.email }}</small></div>
-                <div class="plan"><strong>{{ item.get_plan_display }} · {% if item.price_inr %}₹{{ item.price_inr }}{% else %}Complimentary{% endif %}</strong>
-                    <small>{{ item.requested_at|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>
+                <div class="plan"><strong>{{ item.get_plan_display }}{% if item.status == 'revoked' %} → Free{% elif item.price_inr %} · ₹{{ item.price_inr }}{% else %} · Complimentary{% endif %}</strong>
+                    <small>{{ item.reviewed_at|default:item.requested_at|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>
                 </div>
                 {% if tab == 'pending' %}
                     <form method="post" class="actions" data-reader="{{ item.user.username }}" data-plan="{{ item.get_plan_display }}">
@@ -176,17 +206,26 @@
                         <button name="action" value="approve">Approve</button>
                     </form>
                 {% else %}
-                    <div class="plan"><strong>{{ item.get_status_display }}</strong>
+                    <div class="plan"><strong>{{ item.get_status_display }}</strong> {% if item.is_current %}<span class="current">Active</span>{% endif %}
                         {% if item.reviewed_by %}<small>By {{ item.reviewed_by.username }}</small>{% endif %}
-                        {% if item.expires_at %}<small>Until {{ item.expires_at|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>{% endif %}
+                        {% if item.is_current %}<small>Until {{ item.expires_at|timezone:"Asia/Kolkata"|date:"j M Y, H:i" }} IST</small>
+                        {% elif item.status == 'approved' %}<small>No longer active</small>{% endif %}
                     </div>
+                    {% if item.is_current and user.is_superuser %}
+                    <form method="post" class="actions" data-reader="{{ item.user.username }}" data-plan="{{ item.get_plan_display }}">
+                        {% csrf_token %}<input type="hidden" name="target" value="{{ item.user_id }}">
+                        <input type="hidden" name="subscription" value="{{ item.pk }}">
+                        <button class="danger" name="action" value="revoke">Revoke access</button>
+                    </form>
+                    {% endif %}
                 {% endif %}
             {% endif %}
         </article>
     {% empty %}
         <section class="card empty">
             {% if query %}<h2>No matches</h2><p>Check the username or email and try again.</p>
-            {% elif tab == 'gold' %}<h2>Find a reader</h2><p>Search for their registered Anuvad account above.</p>
+            {% elif tab == 'gold' %}<h2>No readers yet</h2>
+            {% elif tab == 'active' %}<h2>No active subscriptions</h2><p>Active plans will appear here after approval or a direct grant.</p>
             {% elif tab == 'pending' %}<h2>No pending requests</h2><p>New requests will appear here when readers choose a paid plan.</p>
             {% else %}<h2>No history yet</h2>{% endif %}
         </section>
@@ -210,18 +249,32 @@
         const dialog = document.querySelector('dialog');
         for (const form of document.querySelectorAll('form[data-reader]')) {
             form.addEventListener('submit', event => {
-                if (!dialog.showModal || form.dataset.confirmed) return;
+                if (form.dataset.confirmed) return;
                 event.preventDefault();
                 const button = event.submitter;
                 const {reader, plan} = form.dataset;
-                const gift = button.value === 'give_gold';
-                const approve = button.value === 'approve';
-                document.getElementById('confirm-title').textContent = gift ? 'Give Gold to ' + reader + '?' :
-                    (approve ? 'Approve ' : 'Reject ') + plan + ' for ' + reader + '?';
-                document.getElementById('details').textContent = gift ?
-                    'Gold starts now and lasts one month. No payment is collected.' +
-                    (plan === 'free' ? '' : ' This replaces the current ' + plan + ' plan.') :
-                    (approve ? 'This activates or extends the plan for one month.' : 'The current plan will stay in place.');
+                if (!button) return;
+                const next = form.querySelector('select')?.selectedOptions[0].textContent;
+                const [title, details] = {
+                    grant: ['Give ' + next + ' to ' + reader + '?', 'One complimentary month starts now.'],
+                    change: ['Switch ' + reader + ' to ' + next + '?', 'This replaces ' + plan + ' immediately. The new plan lasts one month, with no charge.'],
+                    extend: ['Extend ' + plan + ' for ' + reader + '?', 'Add one complimentary month to the current expiry date.'],
+                    revoke: ['Revoke ' + plan + ' for ' + reader + '?', 'The reader moves to Free immediately. Their account, PDFs and notes stay saved. Any pending request stays separate.'],
+                    approve: ['Approve ' + plan + ' for ' + reader + '?', 'This activates or extends the plan for one month.'],
+                    reject: ['Reject ' + plan + ' for ' + reader + '?', 'The current plan will stay in place.']
+                }[button.value];
+                if (!dialog.showModal) {
+                    if (window.confirm(title + ' ' + details)) {
+                        form.dataset.confirmed = 'yes';
+                        form.requestSubmit(button);
+                    }
+                    return;
+                }
+                document.getElementById('confirm-title').textContent = title;
+                document.getElementById('details').textContent = details;
+                const confirmButton = dialog.querySelector('[value=confirm]');
+                confirmButton.textContent = button.value === 'revoke' ? 'Revoke access' : 'Confirm';
+                confirmButton.classList.toggle('danger', button.value === 'revoke');
                 dialog.returnValue = '';
                 dialog.onclose = () => {
                     if (dialog.returnValue !== 'confirm') return;

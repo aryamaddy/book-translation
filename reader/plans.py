@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import OuterRef, Subquery, Sum
 from django.utils import timezone
 
 from .models import Book, HinglishUsage, PlanRequest
@@ -62,12 +62,21 @@ def lock_user(user):
     User.objects.select_for_update().only('pk').get(pk=user.pk)
 
 
+def active_grants():
+    # Pick the last decision before checking expiry so an earlier grant cannot
+    # resume after a downgrade, expiry or revocation. Keep the full audit trail.
+    latest = PlanRequest.objects.filter(
+        user_id=OuterRef('user_id'), status__in=['approved', 'revoked']
+    ).order_by('-reviewed_at', '-pk').values('pk')[:1]
+    return PlanRequest.objects.filter(
+        pk=Subquery(latest), status='approved', expires_at__gt=timezone.now()
+    ).order_by()
+
+
 def membership(user):
     if user.is_superuser:
         return ADMIN, None
-    active = user.plan_requests.filter(
-        status=PlanRequest.Status.APPROVED, expires_at__gt=timezone.now()
-    ).order_by('-reviewed_at', '-pk').first()
+    active = active_grants().filter(user=user).first()
     return (PLANS[active.plan], active.expires_at) if active else (PLANS['free'], None)
 
 
@@ -108,21 +117,43 @@ def review(request_id, reviewer, approve):
     return True
 
 
-@transaction.atomic
 def give_gold(user_id, reviewer):
-    """Give one complimentary month, recording the same history as a plan review."""
+    return manage_subscription(user_id, reviewer, 'give_gold', 'gold')
+
+
+@transaction.atomic
+def manage_subscription(user_id, reviewer, action, code=None, expected_id=None):
+    """Apply one explicit decision against the subscription shown to the admin."""
     if not (reviewer.is_active and reviewer.is_staff and reviewer.is_superuser):
         raise PermissionError
     user = User.objects.select_for_update().get(pk=user_id, is_active=True, is_superuser=False)
-    current, _ = membership(user)
-    if current.code == 'gold':
-        raise LimitReached('This reader already has Gold.')
-    if user.plan_requests.filter(status='pending').exists():
-        raise LimitReached('Review the pending plan request before giving Gold.')
+    current = active_grants().filter(user=user).first()
+    if action == 'give_gold':
+        code = 'gold'
+        if current and current.plan == code:
+            raise LimitReached('This reader already has Gold.')
+    elif action == 'grant':
+        if current:
+            raise LimitReached('This reader already has an active plan. Refresh to manage it.')
+    elif action not in ('revoke', 'extend', 'change') or not current or current.pk != expected_id:
+        raise LimitReached('This subscription has changed. Refresh and check the current plan.')
+
     now = timezone.now()
+    if action == 'revoke':
+        return PlanRequest.objects.create(
+            user=user, plan=current.plan, price_inr=0, status='revoked',
+            reviewed_by=reviewer, reviewed_at=now,
+        )
+    if user.plan_requests.filter(status='pending').exists():
+        raise LimitReached('Review the pending plan request before changing access.')
+    if action == 'extend':
+        code = current.plan
+    if code not in PLANS or not PLANS[code].price or (action == 'change' and current.plan == code):
+        raise LimitReached('Select a different paid plan.')
+    start = current.expires_at if action == 'extend' else now
     return PlanRequest.objects.create(
-        user=user, plan='gold', price_inr=0, status='approved', reviewed_by=reviewer,
-        reviewed_at=now, expires_at=next_month(now.astimezone(IST)),
+        user=user, plan=code, price_inr=0, status='approved', reviewed_by=reviewer,
+        reviewed_at=now, expires_at=next_month(start.astimezone(IST)),
     )
 
 

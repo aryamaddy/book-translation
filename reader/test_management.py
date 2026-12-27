@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from . import plans
-from .models import PlanRequest
+from .models import Book, PlanRequest
 
 
 class SubscriptionManagementTests(TestCase):
@@ -77,3 +77,55 @@ class SubscriptionManagementTests(TestCase):
         self.assertFalse(PlanRequest.objects.exists())
         with self.assertRaises(PermissionError):
             plans.give_gold(self.reader.pk, reviewer)
+
+    def test_revoke_returns_to_free_preserving_books_and_prior_decisions(self):
+        self.sign_in()
+        book = Book.objects.create(user=self.reader, title='Test PDF', pdf_file='sample.pdf', size_bytes=1)
+        original = plans.request_plan(self.reader, 'silver')
+        plans.review(original.pk, self.admin, True)
+        gold = plans.give_gold(self.reader.pk, self.admin)
+        history = self.url + '?tab=history'
+        self.assertContains(self.client.get(history), 'value="revoke"', count=1)
+        self.assertContains(self.client.get(self.url + '?tab=active'), 'Gold active')
+        payload = {'action': 'revoke', 'target': self.reader.pk, 'subscription': gold.pk}
+        self.client.post(history, payload)
+        self.client.post(history, payload)
+        self.assertEqual(plans.membership(self.reader), (plans.PLANS['free'], None))
+        self.assertEqual(PlanRequest.objects.filter(status='approved').count(), 2)
+        self.assertEqual(PlanRequest.objects.get(status='revoked').reviewed_by, self.admin)
+        self.assertTrue(self.reader.books.filter(pk=book.pk).exists())
+        self.assertNotContains(self.client.get(history), 'value="revoke"')
+        self.assertNotContains(self.client.get(self.url + '?tab=active'), self.reader.email)
+        self.assertContains(self.client.get(self.url + '?tab=gold'), 'Free plan')
+        self.client.force_login(self.reader)
+        self.assertContains(self.client.get(reverse('plans')), 'Revoked')
+
+    def test_grant_extend_change_and_stale_control(self):
+        self.sign_in()
+        data = {'target': self.reader.pk, 'plan': 'bronze', 'action': 'grant'}
+        self.client.post(self.url, data)
+        grant = PlanRequest.objects.get()
+        self.assertEqual(grant.plan, 'bronze')
+        data.update(action='extend', subscription=grant.pk)
+        self.client.post(self.url, data)
+        self.client.post(self.url, data)
+        extension = plans.active_grants().get()
+        self.assertEqual(extension.expires_at, plans.next_month(grant.expires_at.astimezone(plans.IST)))
+        data.update(action='change', subscription=extension.pk, plan='silver')
+        self.client.post(self.url, data)
+        data.update(action='revoke')
+        self.client.post(self.url, data)
+        self.assertEqual(plans.membership(self.reader)[0].code, 'silver')
+        self.assertEqual(PlanRequest.objects.count(), 3)
+
+    def test_only_superuser_can_manage_current_subscription(self):
+        grant = plans.give_gold(self.reader.pk, self.admin)
+        reviewer = User.objects.create_user('reviewer', password='test-login', is_staff=True)
+        reviewer.user_permissions.add(Permission.objects.get(codename='change_planrequest'))
+        self.sign_in('reviewer')
+        self.assertNotContains(self.client.get(self.url + '?tab=history'), 'value="revoke"')
+        for action in ('extend', 'revoke', 'change'):
+            self.client.post(self.url, {'action': action, 'target': self.reader.pk,
+                                        'subscription': grant.pk, 'plan': 'silver'})
+        self.assertEqual(plans.active_grants().get(), grant)
+        self.assertEqual(PlanRequest.objects.count(), 1)

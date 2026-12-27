@@ -30,6 +30,7 @@ class PlanRequest(models.Model):
         APPROVED = 'approved', 'Approved'
         REJECTED = 'rejected', 'Rejected'
         CANCELLED = 'cancelled', 'Cancelled'
+        REVOKED = 'revoked', 'Revoked'
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='plan_requests')
     plan = models.CharField(max_length=10, choices=[('bronze', 'Bronze'), ('silver', 'Silver'), ('gold', 'Gold')])

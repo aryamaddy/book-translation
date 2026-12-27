@@ -6,7 +6,7 @@ from django.contrib.auth.models import User
 from django.core.paginator import Paginator
 from django.db.models import Exists, OuterRef, Q, Subquery
 from django.shortcuts import redirect, render
-from django.utils import timezone
+from django.db.models.functions import Coalesce
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
@@ -56,10 +56,17 @@ def _apply_action(request):
         messages.error(request, 'Invalid selection. Try again.')
         return
     try:
-        if action == 'give_gold' and request.user.is_superuser:
-            grant = plans.give_gold(int(key), request.user)
-            messages.success(request, f'Gold granted to {grant.user.username} until '
-                                      f'{grant.expires_at:%d %b %Y, %H:%M} IST.')
+        if action in ('grant', 'give_gold', 'change', 'extend', 'revoke') and request.user.is_superuser:
+            version = request.POST.get('subscription', '')
+            expected = int(version) if version.isascii() and version.isdecimal() and len(version) <= 18 else None
+            grant = plans.manage_subscription(
+                int(key), request.user, action, request.POST.get('plan'), expected,
+            )
+            if grant.status == 'revoked':
+                messages.success(request, f'{grant.user.username} is now on Free. Their books are unchanged.')
+            else:
+                messages.success(request, f'{grant.get_plan_display()} active for {grant.user.username} until '
+                                          f'{grant.expires_at:%d %b %Y, %H:%M} IST.')
         elif action in ('approve', 'reject'):
             if plans.review(int(key), request.user, action == 'approve'):
                 messages.success(request, 'Request approved.' if action == 'approve' else 'Request rejected.')
@@ -73,14 +80,16 @@ def _apply_action(request):
         messages.error(request, 'That account or request is no longer available.')
 
 
-def _readers(query):
-    if not query:
-        return User.objects.none()
+def _readers(query, active_only=False):
     requests = PlanRequest.objects.filter(user_id=OuterRef('pk'))
-    active = requests.filter(status='approved', expires_at__gt=timezone.now()).order_by('-reviewed_at', '-pk')
-    return User.objects.filter(is_active=True, is_superuser=False).filter(
-        Q(username__icontains=query) | Q(email__icontains=query)
-    ).annotate(
+    active = plans.active_grants().filter(user_id=OuterRef('pk'))
+    users = User.objects.filter(is_active=True, is_superuser=False)
+    if query:
+        users = users.filter(Q(username__icontains=query) | Q(email__icontains=query))
+    if active_only:
+        users = users.filter(Exists(active))
+    return users.annotate(
+        subscription_id=Subquery(active.values('pk')[:1]),
         current_plan=Subquery(active.values('plan')[:1]),
         expiry=Subquery(active.values('expires_at')[:1]),
         waiting=Exists(requests.filter(status='pending')),
@@ -99,11 +108,14 @@ def manage_plans(request):
     query = request.GET.get('q', '').strip()[:150]
     tab = request.GET.get('tab', 'pending')
     pending = PlanRequest.objects.filter(status='pending')
-    if tab == 'gold' and request.user.is_superuser:
-        items = _readers(query)
+    if tab in ('active', 'gold') and request.user.is_superuser:
+        items = _readers(query, active_only=tab == 'active')
     else:
         if tab == 'history':
-            items = PlanRequest.objects.exclude(status='pending')
+            current = plans.active_grants().filter(pk=OuterRef('pk'))
+            items = PlanRequest.objects.exclude(status='pending').annotate(
+                is_current=Exists(current), decision_at=Coalesce('reviewed_at', 'requested_at'),
+            ).order_by('-decision_at', '-pk')
         else:
             tab = 'pending'
             items = pending.order_by('requested_at', 'pk')
@@ -112,5 +124,6 @@ def manage_plans(request):
             items = items.filter(Q(user__username__icontains=query) | Q(user__email__icontains=query))
     return render(request, 'reader/manage.html', {
         'tab': tab, 'query': query, 'pending_count': pending.count(),
+        'paid_plans': [plan for plan in plans.PLANS.values() if plan.price],
         'page': Paginator(items, 12).get_page(request.GET.get('page')),
     })
